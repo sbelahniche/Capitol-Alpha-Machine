@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from bisect import bisect_left
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -638,6 +639,58 @@ def write_output(
         output.write_text(rendered, encoding="utf-8")
     else:
         print(rendered, end="")
+
+
+def build_scene06_data(payload: dict[str, Any], limit: int = 12) -> dict[str, Any]:
+    """Rank publication seconds. Signed, one-based symbol indices encode buys and sells."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    seen = set()
+    for row in payload["data"]:
+        tx_id = row.get("_txId")
+        if not tx_id or tx_id in seen or row.get("txType") not in {"buy", "sell"}:
+            continue
+        try:
+            published = dt.datetime.fromisoformat(row["pubDate"].replace("Z", "+00:00"))
+            day = dt.date.fromisoformat(row["txDate"])
+        except (KeyError, AttributeError, TypeError, ValueError):
+            continue
+        if published.tzinfo is None:
+            continue
+        utc = published.astimezone(dt.timezone.utc)
+        if day > utc.date():
+            continue
+        seen.add(tx_id)
+        groups.setdefault(utc.strftime("%Y-%m-%dT%H:%M:%SZ"), []).append(row)
+
+    batches = []
+    for stamp in sorted(groups, key=lambda t: (-len(groups[t]), t))[:limit]:
+        days: dict[str, list[int]] = {}
+        issuers = set()
+        symbols = {}
+        members = Counter()
+        owners = Counter()
+        # Within a day, sort by issuer and ID. Trade times are unavailable.
+        for row in sorted(groups[stamp], key=lambda r: (r["txDate"], r.get("_issuerId") or 0, r["_txId"])):
+            issuer = row.get("_issuerId")
+            if issuer is not None:
+                issuers.add(issuer)
+            # One issuer ID can have several symbols, even within a batch.
+            ticker = (row.get("issuer") or {}).get("issuerTicker") or ""
+            label = ticker.split(":")[0] or (f"#{issuer}" if issuer is not None else "—")
+            index = symbols.setdefault(label, len(symbols) + 1)
+            sign = 1 if row["txType"] == "buy" else -1
+            days.setdefault(row["txDate"], []).append(sign * index)
+            politician = row.get("politician") or {}
+            name = " ".join(filter(None, (politician.get("nickname") or politician.get("firstName"),
+                                          politician.get("lastName"))))
+            members[name or "Unknown"] += 1
+            owners[row.get("owner") or "unknown"] += 1
+        batches.append({"published": stamp, "issuerCount": len(issuers),
+                        "members": members.most_common(), "owners": owners.most_common(),
+                        "symbols": list(symbols), "days": list(days.items())})
+    if not batches:
+        raise ValueError("No valid publication timestamps for One Second")
+    return {"eligible": len(seen), "batches": batches}
 
 
 def build_parser() -> argparse.ArgumentParser:

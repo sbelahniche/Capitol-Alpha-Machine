@@ -15,6 +15,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED_PAGES = [
     "index.html",
+    "machine/index.html",
     "methodology/index.html",
     "data/index.html",
     "updates/latest/index.html",
@@ -25,6 +26,7 @@ REQUIRED_PAGES = [
     "scenes/exposure-index/index.html",
     "scenes/returns-spectrum/index.html",
     "scenes/timing-lattice/index.html",
+    "scenes/one-second/index.html",
 ]
 REQUIRED_XML = ["sitemap.xml", "rss.xml", "og-image.svg"]
 REQUIRED_TEXT = ["sitemap.txt"]
@@ -33,14 +35,16 @@ REQUIRED_SCENES = [
     "CAPITOL_TRADES_SCENE02",
     "CAPITOL_TRADES_SCENE04",
     "CAPITOL_TRADES_SCENE05",
+    "CAPITOL_TRADES_SCENE06",
 ]
-EXPECTED_SCENE_ORDER = ["scene05", "scene03", "scene01", "scene02", "scene04"]
+EXPECTED_SCENE_ORDER = ["scene05", "scene03", "scene01", "scene02", "scene04", "scene06"]
 EXPECTED_SCENE_LABELS = [
     "01 · Policy Proximity",
     "02 · Exposure Index",
     "03 · Capital Flow",
     "04 · The Ledger",
     "05 · Returns Spectrum",
+    "06 · One Second",
 ]
 EXPECTED_SCENE_PATHS = [
     "/scenes/timing-lattice",
@@ -48,6 +52,7 @@ EXPECTED_SCENE_PATHS = [
     "/scenes/capital-flow",
     "/scenes/the-ledger",
     "/scenes/returns-spectrum",
+    "/scenes/one-second",
 ]
 
 
@@ -122,10 +127,22 @@ def validate_bundle(errors: list[str]) -> None:
     if not scene05.get("events") or not scene05.get("trades"):
         errors.append("Scene 05 needs events and proximity-linked trades")
 
+    batches = scenes["CAPITOL_TRADES_SCENE06"].get("batches", [])
+    if not batches:
+        errors.append("One Second has no publication batches")
+    for batch in batches:
+        count = sum(len(ids) for _, ids in batch["days"])
+        for field in ("owners", "members"):
+            if sum(n for _, n in batch.get(field, [])) != count:
+                errors.append(f"One Second {field} count mismatch at {batch['published']}")
+        for day, ids in batch["days"]:
+            if day > batch["published"][:10] or not ids or not all(0 < abs(i) <= len(batch["symbols"]) for i in ids):
+                errors.append(f"Invalid One Second records for {day}")
+
 
 def validate_scene03(errors: list[str]) -> None:
     prototype_path = ROOT / "prototypes" / "scene03_exposure_index.html"
-    index_path = ROOT / "index.html"
+    index_path = ROOT / "machine/index.html"
     if not prototype_path.exists():
         errors.append("Missing Scene 03 prototype")
         return
@@ -170,26 +187,29 @@ def validate_scene03(errors: list[str]) -> None:
         end = index.index("</script>", start)
         embedded = json.loads(index[start:end])
         if embedded != prototype:
-            errors.append("Scene 03 prototype and homepage embed are out of sync")
+            errors.append("Scene 03 prototype and machine embed are out of sync")
     except Exception as exc:
         errors.append(f"Could not parse embedded Scene 03 HTML: {exc}")
 
 
 def validate_scene_order(errors: list[str]) -> None:
-    path = ROOT / "index.html"
+    path = ROOT / "machine/index.html"
     if not path.exists():
         return
     text = path.read_text(encoding="utf-8")
+    scene06 = re.search(r'<script id="scene06-html" type="application/json">(.*?)</script>', text, re.S)
+    if not scene06 or json.loads(scene06[1]) != (ROOT / "prototypes/scene06_one_second.html").read_text():
+        errors.append("Rebuild the One Second machine embed with build_screensaver_previews.py")
     switcher_match = re.search(
         r'<nav class="scene-switcher"[^>]*>(.*?)</nav>', text, re.DOTALL
     )
     if not switcher_match:
-        errors.append("Homepage is missing the scene switcher")
+        errors.append("Machine is missing the scene switcher")
         return
     order = re.findall(r'data-scene="(scene\d+)"', switcher_match.group(1))
     if order != EXPECTED_SCENE_ORDER:
         errors.append(
-            f"Homepage scene order is {order}; expected {EXPECTED_SCENE_ORDER}"
+            f"Machine scene order is {order}; expected {EXPECTED_SCENE_ORDER}"
         )
     labels = [
         re.sub(r"\s+", " ", label).strip()
@@ -197,10 +217,10 @@ def validate_scene_order(errors: list[str]) -> None:
     ]
     if labels != EXPECTED_SCENE_LABELS:
         errors.append(
-            f"Homepage scene labels are {labels}; expected {EXPECTED_SCENE_LABELS}"
+            f"Machine scene labels are {labels}; expected {EXPECTED_SCENE_LABELS}"
         )
     if "const initialScene = scenes[requestedScene] ? requestedScene : 'scene05';" not in text:
-        errors.append("Policy Proximity is not the default homepage scene")
+        errors.append("Policy Proximity is not the default machine scene")
 
     for rel_path in [path for path in REQUIRED_PAGES if path.startswith("scenes/")]:
         scene_page = ROOT / rel_path

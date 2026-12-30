@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const index = fs.readFileSync(path.join(root, 'machine/index.html'), 'utf8');
 const bundle = fs.readFileSync(path.join(root, 'capitoltrades_data.js'), 'utf8');
 const runtime = fs.readFileSync(path.join(__dirname, 'runtime.js'), 'utf8');
 const gpuCanvas = fs.readFileSync(path.join(__dirname, 'gpu-canvas.js'), 'utf8');
@@ -166,9 +166,70 @@ function gpuFallbackTest() {
   assert.ok(Math.abs(context.__capitolDPR(2560,1440)-Math.sqrt(4000000/(2560*1440)))<1e-9,'fallback keeps pixel budget');
   assert.equal(ctx.measureText('AAPL'),ctx.measureText('AAPL'),'fallback caches measurements');
   context.__capitolGPU=true;
-  assert.equal(context.__capitolDPR(2560,1440),2,'GPU path renders at full Retina resolution');
+  assert.equal(context.__capitolDPR(1512,982),2,'Retina laptop stays sharp');
+  assert.equal(context.__capitolDPR(3008,1692),3840/3008,'scaled 6K display uses a 4K surface');
   console.log('GPU canvas: CPU fallback, cached text and resolution policy passed.');
 }
+// Run the entire native export including its private animation loop. The
+// preview host can appear hidden even when the canvas is on screen.
+function oneSecondTest() {
+  const dir = path.join(root, 'build/One Second.saver/Contents/Resources');
+  const json = fs.readFileSync(path.join(dir, 'fallback.json'), 'utf8');
+  const {batches, eligible} = JSON.parse(json);
+  const html = fs.readFileSync(path.join(dir, 'scene.html'), 'utf8');
+  const labels = [];
+  let next, wake, now = 0, rectangles = 0;
+  const ctx = {measureText() {}, setTransform() {}, fillRect() {rectangles++;},
+    fillText(text) {labels.push(text);}};
+  const canvas = {getContext(type) {return type === '2d' ? ctx : null;}};
+  const context = vm.createContext({
+    innerWidth:390, innerHeight:253, devicePixelRatio:2,
+    performance:{now:() => now},
+    setTimeout(fn, delay) {
+      assert.ok(!wake && !next && delay > 0);
+      wake = {fn, delay};
+      return 2;
+    },
+    document:{hidden:true, getElementById:() => canvas, createElement:() => canvas},
+    matchMedia:() => ({matches:true}), addEventListener() {},
+    requestAnimationFrame(fn) {assert.equal(next, undefined); next = fn; return 1;}
+  });
+  context.window = context;
+  context.parent = context;
+  for (const [, script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(script.replace('window.__CAPITOL_TRADES_SCENE06__', () => json), context);
+  }
+  function tick(seconds, expected) {
+    now = seconds * 1000;
+    if (wake) { const fn = wake.fn; wake = undefined; fn(); }
+    const fn = next;
+    next = undefined;
+    labels.length = rectangles = 0;
+    fn(seconds * 1000);
+    if (expected) assert.ok(labels.includes(expected), 'Missing ' + expected + ' at ' + seconds);
+    assert.ok(!labels.some(t => /SPACE|TAP TO|undefined|NaN/.test(t)));
+  }
+  assert.ok(labels.includes('ALL DATES'));
+  tick(0);
+  assert.ok(wake.delay > 1900, 'opening frame sleeps until the scan');
+  for (const [i, batch] of batches.entries()) {
+    const start = i * 36;
+    tick(start + 11, 'ON THIS DATE');
+    tick(start + 20, 'LARGEST BUY / SELL GAP');
+    tick(start + 24, 'BUSIEST DATES');
+    tick(start + 27, batch.published.slice(11, 19));
+    assert.ok(wake.delay > 2900, 'clock holds without frame callbacks');
+    tick(start + 34, 'ALL ' + eligible.toLocaleString('en-US') + ' TRADES');
+    assert.ok(rectangles >= eligible, 'archive draws a dot per trade');
+    assert.ok(wake.delay > 1900, 'last archive frame sleeps until the next group');
+    tick(start + 35);
+    assert.equal(rectangles, 0, 'archive holds the final frame without redrawing');
+    const number = String((i + 1) % batches.length + 1).padStart(2, '0');
+    tick(start + 36, 'ONE SECOND   ' + number + '/' + String(batches.length).padStart(2, '0'));
+  }
+  console.log('One Second: offline playback, publication timestamps, archive and wraparound passed.');
+}
+oneSecondTest();
 atlasTest();
 gpuFallbackTest();
 schedulerTest();

@@ -1,5 +1,21 @@
 # Screensaver performance audit
 
+## Version 1.5.1 (build 8) — retained views and One Second
+
+The macOS 15.6.1 host logged 78 WebKit page creations on a single display during one screensaver activation. The preceding run created 77. A new host test restarts 78 older views across four bundles and checks that only the newest full-screen view renders on a given display. The test also covers switching scenes, a simulated second display, a content process interruption, a delayed start followed by an immediate stop, and cleanup.
+
+A visible WebKit test on the M1 Max compared one copy of One Second at 3008 × 1692 points, from the first batch through the first archive. The test sampled process CPU time and resident memory at one-second intervals over the central 33 seconds of a 36-second cycle. It summed the test window and WebKit content, graphics and networking processes.
+
+| Measurement | Build 7 | Build 8 |
+| --- | ---: | ---: |
+| Drawing surface | 6016 × 3384 | 3840 × 2160 |
+| CPU as a percentage of one core | 35.4% | 15.1% |
+| Mean summed resident memory | 240.6 MiB | 201.5 MiB |
+
+These are single-run measurements. Resident memory can count shared pages more than once. CPU usage includes work by the graphics process but does not measure GPU load, battery life or energy consumption. On the new build the busiest seconds reached 60 frame callbacks and stationary seconds could have zero callbacks. One Second deliberately holds some frames, so average callback rate across the whole animation is a poor measure of smoothness.
+
+The installed build displayed a moving System Settings preview and rendered distinct full-size frames in a non-preview test window. The actual locked-screen session and laptop battery use remain untested.
+
 ## Version 1.5 (build 6) — smooth Ledger motion, 2026-10-07
 
 Version 1.4 still felt jerky in The Ledger, the only scene with moving text.

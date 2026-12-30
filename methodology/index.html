@@ -67,13 +67,25 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
 .section-nav a { padding:9px 13px; border:1px solid var(--line); border-radius:999px; color:rgba(255,255,255,.76); font-size:11px; letter-spacing:.08em; text-decoration:none; text-transform:uppercase; }
 .section-nav a:hover { color:#000; background:#fff; }
 .footer { padding:28px clamp(18px,6vw,96px); color:rgba(255,255,255,.36); font-size:11px; }
-@media (max-width:720px) {
-  :root { --menu-h:148px; }
-  .topbar { grid-template-columns:1fr; align-content:center; gap:12px; padding:14px 16px; }
-  .scene-menu { width:100%; flex-wrap:wrap; }
-  .scene-menu-link { flex:1 1 calc(50% - 6px); padding:0 10px; font-size:10px; }
-  .table { font-size:12px; }
-}</style>
+@media (max-width: 1560px) {
+  .scene-menu-link { padding:0 9px; font-size:10px; letter-spacing:.03em; }
+}
+@media (max-width: 1350px) {
+  :root { --menu-h:94px; }
+  .scene-menu { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .scene-menu-link { min-height:32px; }
+}
+@media (max-width: 930px) {
+  :root { --menu-h:142px; }
+  .topbar { grid-template-columns:1fr; align-content:center; gap:10px; padding:8px 14px; }
+  .nav { gap:3px 10px; letter-spacing:.04em; }
+}
+@media (max-width: 530px) {
+  :root { --menu-h:190px; }
+  .scene-menu { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .scene-menu-link { padding:0 2px; letter-spacing:0; }
+}
+@media (max-width:720px) { .table { font-size:12px; } }</style>
 </head>
 <body>
 <header class="topbar">
@@ -83,7 +95,7 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
       <a href="/methodology">Methodology &amp; Data</a>
       <a href="/updates/latest">Latest</a>
       <a href="/faq">FAQ</a>
-      <a href="/screensavers">Screensavers</a>
+      <a href="/">Screensavers</a>
     </nav>
   </div>
   <nav class="scene-menu" aria-label="Scenes">
@@ -92,6 +104,7 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
     <a class="scene-menu-link" href="/scenes/capital-flow">03 · Capital Flow</a>
     <a class="scene-menu-link" href="/scenes/the-ledger">04 · The Ledger</a>
     <a class="scene-menu-link" href="/scenes/returns-spectrum">05 · Returns Spectrum</a>
+    <a class="scene-menu-link" href="/scenes/one-second">06 · One Second</a>
   </nav>
 </header>
 
@@ -131,6 +144,13 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
       <tr><td>Net cumulative flow</td><td>Buys are positive and sells are negative.</td><td>Directional visualization only.</td></tr>
     </tbody></table>
     <p class="note">disclosed value; gross volume sums buys and sells; net flow uses buys positive and sells negative</p>
+  </section>
+  <section class="band">
+    <h2>One Second</h2>
+    <p>We group distinct purchases and sales by the UTC second in the Capitol Trades <code>pubDate</code> field. The 12 largest groups play in descending order of record count. We exclude records with missing dates or trade dates after publication.</p>
+    <p>Each vertical mark represents one trade. Read left to right by trade date. Buys extend up and sales extend down. The length measures calendar days from the trade date to the UTC publication date. Within a date we sort by issuer and transaction ID. The rhythm is a playback convention because execution times are unavailable.</p>
+    <p>The close-up counts the two sides on the date with the largest absolute difference between purchases and sales. It uses equal-length marks to show individual records. The next pass counts the trades on the two busiest dates as a share of the group. Ties go to the earlier date. The last grid shows one dot per eligible record, lighting up one publication group at a time.</p>
+    <p>A shared timestamp describes how records appear in the Capitol Trades feed. Trades can span many dates, household accounts and filings. The feed timestamp alone cannot tell us when orders were executed or when a member filed.</p>
   </section>
   <section class="band">
     <h2>Timing and sector heuristics</h2>

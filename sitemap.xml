@@ -25,7 +25,7 @@
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://capitolalpha.app/screensavers</loc>
+    <loc>https://capitolalpha.app/machine</loc>
     <lastmod>2026-12-28</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.8</priority>
@@ -56,6 +56,12 @@
   </url>
   <url>
     <loc>https://capitolalpha.app/scenes/returns-spectrum</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://capitolalpha.app/scenes/one-second</loc>
     <lastmod>2026-12-28</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>

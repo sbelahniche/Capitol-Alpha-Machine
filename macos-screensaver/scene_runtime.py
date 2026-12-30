@@ -24,6 +24,13 @@ def optimize_scene(scene: str, number: str, *, preview: bool = False, stats: boo
         scripts += f"\n<script>{(HERE / 'gpu-canvas.js').read_text()}</script>"
     scene = replace_once(scene, '</head>', f'{scripts}\n</head>')
     if preview:
+        if number == '01':
+            scene = replace_once(scene, "const ctx = cv.getContext('2d');", "const ctx=cv.getContext('2d');")
+        if number == '03':
+            # The preview clock starts at zero and stops while the room is paused.
+            scene = replace_once(scene, 'let t0=performance.now()/1000,shift=0;', 'let elapsed=0,shift=0;')
+            scene = replace_once(scene, 'performance.now()/1000-t0+shift', 'elapsed+shift')
+            scene = replace_once(scene, 'const t=now/1000-t0+shift;', 'elapsed=now/1000; const t=elapsed+shift;')
         scene = replace_once(scene, "const ctx=cv.getContext('2d');",
                              "const ctx=cv.getContext('2d', {alpha:false});\nwindow.__capitolCacheText(ctx);")
         # Limit backing-store work on Retina/4K/5K displays; keep CSS coordinates.
@@ -31,9 +38,28 @@ def optimize_scene(scene: str, number: str, *, preview: bool = False, stats: boo
                              'DPR=Math.min(2,window.devicePixelRatio||1,Math.sqrt(4000000/(W*H)));')
     else:
         scene = replace_once(scene, "const ctx=cv.getContext('2d');", "const ctx=window.__capitolContext(cv);")
-        # Full website resolution on the GPU; four-million-pixel cap on the CPU fallback.
+        # Respect the renderer's pixel budget on scaled Retina displays.
         scene = replace_once(scene, 'DPR=Math.min(2,window.devicePixelRatio||1);', 'DPR=window.__capitolDPR(W,H);')
-    if not preview:
+    if not preview and number == '06':
+        # A saver runs unattended. WebKit can report the host as hidden even
+        # while visible. ScreenSaverView controls the animation lifetime.
+        scene = replace_once(scene, "const interactive=parent===window||location.protocol==='about:';",
+                             "const interactive=false;")
+        scene = replace_once(scene, 'if(paused||document.hidden)return;', 'if(paused)return;')
+        scene = replace_once(scene, 'if(!frameId&&!paused&&!document.hidden)', 'if(!frameId&&!paused)')
+        scene = replace_once(scene, "document.addEventListener('visibilitychange',resume);", '')
+        # The first WebKit versions on Monterey predate Array.prototype.at.
+        scene = scene.replace('prefix.at(-1)', 'prefix[prefix.length-1]')
+        scene = replace_once(scene, 'range.at(-1)', 'range[range.length-1]')
+        # One Second changes in discrete steps. Use the original score and
+        # wall clock so sleeping between changes never slows down the story.
+        clock = (HERE / 'one-second-clock.js').read_text()
+        scene = replace_once(scene, "const hold=s.mode==='archive'?floor((s.t-overview)/burst):s.mode==='all'||s.mode==='release'?s.mode:null;",
+                             "const hold=frameKey(s);")
+        scene = replace_once(scene, 'function animate(now){', clock + '\nfunction animate(now){')
+        scene = replace_once(scene, '  frameId=requestAnimationFrame(animate);',
+                             '  scheduleNextFrame(now);')
+    elif not preview:
         # The dot grid never changes for a given size; the GPU canvas records
         # it once and copies it into each frame.
         scene = replace_once(scene, 'function dotGrid(){',

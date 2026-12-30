@@ -2,9 +2,10 @@ https://capitolalpha.app/
 https://capitolalpha.app/methodology
 https://capitolalpha.app/updates/latest
 https://capitolalpha.app/faq
-https://capitolalpha.app/screensavers
+https://capitolalpha.app/machine
 https://capitolalpha.app/scenes/timing-lattice
 https://capitolalpha.app/scenes/exposure-index
 https://capitolalpha.app/scenes/capital-flow
 https://capitolalpha.app/scenes/the-ledger
 https://capitolalpha.app/scenes/returns-spectrum
+https://capitolalpha.app/scenes/one-second

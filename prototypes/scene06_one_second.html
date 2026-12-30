@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>One Second — Capitol Alpha Machine</title>
+<style>
+  :root { color-scheme:dark; background:#000; }
+  body { margin:0; overflow:hidden; }
+  canvas { display:block; width:100vw; height:100vh; touch-action:manipulation; }
+</style>
+</head>
+<body>
+<canvas id="field" role="img" tabindex="0" aria-keyshortcuts="Space ArrowLeft ArrowRight ArrowUp ArrowDown" aria-label="One Second. One vertical mark per trade. Buys above, sales below. Height measures days until Capitol Trades publication. Click a date band to inspect, Space to pause or play, up and down for dates, left and right for batches."></canvas>
+<script>
+(() => {
+'use strict';
+const data = window.__CAPITOL_TRADES_SCENE06__;
+const cv = document.getElementById('field');
+const ctx=cv.getContext('2d');
+const mono='Menlo, Monaco, Consolas, monospace';
+const {min,max,abs,round,floor,ceil}=Math;
+const pad=(n,d=2)=>String(n).padStart(d,'0');
+const pretty=d=>d.slice(8,10)+' '+('JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC'.split(' ')[+d.slice(5,7)-1]);
+const date=d=>pretty(d)+' '+d.slice(0,4);
+const dayNumber=d=>Date.parse(d.slice(0,10)+'T00:00:00Z')/86400000;
+const plural=(n,unit)=>n+' '+unit+(n===1?'':'S');
+const overview=30, cycle=36, scanStart=2, scanEnd=18, soloStart=19, peaksStart=22, release=26;
+const quantum=1/8;
+const soloSpan=2;
+const peakBeat=1.5;
+const progress=(t,start,duration,n)=>min(n,max(0,1+floor((t-start)*n/duration)));
+
+// Allocate whole sixteenths at 120 BPM. Every date gets a beat where possible.
+// Extra time is apportioned by record count. No intraday execution order is inferred.
+function score(b){
+  const marks=[], prefix=[0];
+  const days=b.days.map(([stamp,ids],i)=>{
+    const start=marks.length;
+    for(const id of ids){
+      marks.push(id);
+      prefix.push(prefix.at(-1)+(id>0?1:0));
+    }
+    const n=ids.length, buys=prefix.at(-1)-prefix[start];
+    return {i,stamp,start,n,buys,sales:n-buys,lag:dayNumber(b.published)-dayNumber(stamp)};
+  });
+  const n=marks.length, slots=(scanEnd-scanStart)/quantum;
+  const base=min(4,floor(slots/days.length));
+  let slot=0;
+  for(const d of days){
+    const end=base*(d.i+1)+round((slots-base*days.length)*(d.start+d.n)/n);
+    d.on=scanStart+slot*quantum;
+    d.off=scanStart+end*quantum;
+    // Leave the final subdivision to read the total.
+    d.span=(end-slot>2?end-slot-1:end-slot)*quantum;
+    slot=end;
+  }
+  const peaks=[...days].sort((a,b)=>b.n-a.n||a.i-b.i).slice(0,2).sort((a,b)=>a.i-b.i);
+  const solo=days.reduce((a,b)=>abs(a.buys-a.sales)>=abs(b.buys-b.sales)?a:b);
+  const buys=prefix[n];
+  return {...b,days,marks,prefix,n,buys,sales:n-buys,peaks,solo,
+          maxLag:max(1,days[0].lag)};
+}
+const batches=data.batches.map(score);
+const burst=3/batches.length;
+const number=n=>n.toLocaleString('en-US');
+let lastExposure='';
+let W,H,DPR,L,R,C,gap,extent,unit,small,phone;
+function resize(){
+  lastExposure='';
+  W=innerWidth; H=innerHeight; DPR=Math.min(2,window.devicePixelRatio||1);
+  cv.width=round(W*DPR); cv.height=round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  ctx.textBaseline='middle';
+  phone=W/H<1.01;
+  unit=min(W/1440,H/840);
+  small=max(min(phone?14:11,W/40,H/32),14*unit);
+  L=round(max(W*.041,small*2.9)); R=W-L;
+  C=round(H*.482); gap=round(max(small*1.35,H*.024));
+  extent=round(H*.304-gap);
+}
+function rect(x,y,w,h,ink='#fff'){
+  ctx.fillStyle=ink;
+  const x0=round(x*DPR),y0=round(y*DPR);
+  ctx.fillRect(x0/DPR,y0/DPR,max(1,round((x+w)*DPR)-x0)/DPR,max(1,round((y+h)*DPR)-y0)/DPR);
+}
+function type(s,x,y,size,ink='#fff',align='left',width=W){
+  ctx.fillStyle=ink; ctx.textAlign=align;
+  ctx.font=round(size*4)/4+'px '+mono;
+  ctx.fillText(String(s),x,y,width);
+}
+function cross(x,y,r,ink='#aaa'){
+  rect(x-r,y,2*r+1,1,ink); rect(x,y-r,1,2*r+1,ink);
+}
+function read(b,t,inspect){
+  let mode='all',d=null,k=b.n;
+  if(inspect!==null){ mode='inspect'; d=b.days[inspect]; }
+  else if(t>=overview) mode='archive';
+  else if(t>=release) mode='release';
+  else if(t>=peaksStart) mode='peaks';
+  else if(t>=soloStart){ mode='solo'; d=b.solo; }
+  else if(t>=scanStart && t<scanEnd){
+    mode='scan';
+    d=b.days.find(day=>day.off>t);
+    k=d.start+progress(t,d.on,d.span,d.n);
+  }
+  if(mode==='solo') k=progress(t,soloStart,soloSpan,d.n);
+  if(mode==='peaks'){
+    k=b.peaks.reduce((sum,p,i)=>sum+progress(t,peaksStart+i*peakBeat,1,p.n),0);
+  }
+  return {mode,d,k,t};
+}
+function chosen(s,b,d){
+  if(s.mode==='peaks')return b.peaks.includes(d) && s.t>=peaksStart+b.peaks.indexOf(d)*peakBeat;
+  return !s.d || s.d===d;
+}
+
+// Every x address is permanent. Above and below are opposite sides of the
+// same zero line. Both use the same linear scale in UTC calendar days.
+function magnify(b,s){
+  // Read only the largest daily imbalance. Every slot now resolves a single trade.
+  const {d,k}=s, pitch=(R-L)/d.n, top=C-gap-extent;
+  const buys=b.prefix[d.start+k]-b.prefix[d.start];
+  const band=min(phone?W*.19:138*unit,extent*.62), font=min(band*1.14,W*.18);
+  for(const sign of [-1,1]){
+    const zero=C+sign*gap, edge=zero+sign*extent;
+    const cy=(zero+edge)/2;
+    const count=sign<0?buys:k-buys;
+    rect(L,zero,R-L,1,'#bbb');
+    rect(L,edge,R-L,1,'#444');
+    for(let i=0;i<d.n;i++){
+      const left=L+i*pitch;
+      const match=(b.marks[d.start+i]>0)===(sign<0);
+      const color=i<k?'#fff':'#3e3e3e';
+      if(match){
+        const w=i<k?pitch*.6:1/DPR;
+        rect(left,min(edge,zero),w,extent,color);
+        rect(left,edge+(sign<0?-5:2)*unit,pitch*.76,3*unit,color);
+      }
+      const h=(i%8===0 ? .73 : .24)*gap;
+      rect(left,zero-(sign>0?h:0),1/DPR,h,(match&&i<k)?'#fff':'#444');
+    }
+    const box=max(font*2.35,small*7);
+    rect(W/2-box/2,cy-band*.56,box,band*1.12,'#000');
+    type(pad(count,3),W/2,cy,font,'#fff','center',box*.94);
+    for(const x of [L,R])cross(x,edge,4*unit);
+  }
+  rect(L,C,R-L,1,'#888');
+  if(k<d.n){
+    const x=L+k*pitch;
+    rect(x,top,1,2*(extent+gap));
+    rect(x-3,C-3,7,7);
+  }
+}
+function raster(b,s){
+  const dx=(R-L)/b.n, x=i=>L+i*dx;
+  const dy=extent/b.maxLag;
+  const scanning=s.mode==='scan', released=s.mode==='release';
+  const step=[1,2,5,10,20,30,60,90,180,365].find(n=>b.maxLag/n<=9)||ceil(b.maxLag/8);
+  const px=1/DPR;
+  const top=C-gap-extent, bottom=C+gap+extent;
+  for(let sign of [-1,1]){
+    const zero=C+sign*gap;
+    for(let n=0;n<=b.maxLag;n+=step){
+      const y=zero+sign*dy*n;
+      if(!released){
+        rect(L,y,R-L,px,n?'#212121':'#aaa');
+        for(let i=0;i<b.n;i+=32)rect(x(i),y-1.6*unit,px,3.2*unit,'#777');
+      }
+      if(n&&!released){
+        type(n,L-small*.72,y,small*.82,'#a4a4a4','right');
+        rect(R+small*.32,y,small*.45,px,'#999');
+      }
+    }
+  }
+  // Fade by selection only. Narrow screens integrate adjacent subpixel
+  // columns with coverage so neither side of a record pair overwrites the other.
+  if(!released){
+    const stride=dx*DPR;
+    const narrow=stride<1.5;
+    const slotWidth=dx*(stride>=3 ? .67 : 1);
+    if(narrow)ctx.globalCompositeOperation='lighter';
+    for(const d of b.days){
+      const bright=chosen(s,b,d), length=max(px,d.lag*dy);
+      const lit=s.mode==='peaks' && bright
+        ? d.start+progress(s.t,peaksStart+b.peaks.indexOf(d)*peakBeat,1,d.n)
+        : b.n;
+      for(let i=d.start;i<d.start+d.n;i++){
+        const side=b.marks[i]>0?-1:1;
+        const y=C+side*gap-(side<0?length:0);
+        let ink=scanning?(i>=s.k?'#373737':bright?'#fff':'#bcbcbc'):bright?'#fff':'#222';
+        if(i>=lit)ink='#696969';
+        if(narrow){
+          ctx.fillStyle=ink;
+          ctx.fillRect(x(i),y,dx,length);
+        }else rect(x(i),y,slotWidth,length,ink);
+      }
+    }
+    ctx.globalCompositeOperation='source-over';
+    // Single-pixel calendar rulings punch through the signal.
+    for(const sign of [-1,1]){
+      const pitch=dy*DPR>=6?1:step;
+      for(let n=pitch;n<b.maxLag;n+=pitch)rect(L,C+sign*(gap+dy*n),R-L,px,n%step?'#0008':'#000');
+    }
+    // A cap identifies the exact height even when the group holds one record.
+    for(const d of b.days){
+      const active=chosen(s,b,d);
+      const ink=active?'#fff':'#696969';
+      const w=d.n*dx;
+      for(const sign of [-1,1]){
+        if(!(sign<0?d.buys:d.sales))continue;
+        const y=C+sign*(gap+d.lag*dy+max(2,4*unit));
+        rect(x(d.start),y,w,px,ink);
+        if(w>small*8.6 && active && (!scanning||s.d===d) && dy*d.lag+small*1.7<extent){
+          const inset=small*.49;
+          type(pretty(d.stamp),x(d.start)+inset,y+sign*small*1.1,small,ink);
+          type(sign<0?d.buys:d.sales,x(d.start+d.n)-inset,y+sign*small*1.1,small,ink,'right');
+        }
+      }
+    }
+  }
+  for(const d of b.days){
+    const start=x(d.start), w=d.n*dx, ink=chosen(s,b,d)?'#fff':'#555';
+    const on=s.d===d || (s.mode==='peaks'&&chosen(s,b,d));
+    rect(start,C-gap,px,gap*.47,ink);
+    rect(start,C+gap*.53,px,gap*.47,ink);
+    if(on && !released){
+      rect(start,C-gap,w,2,'#fff');rect(start,C+gap-2,w,2,'#fff');
+    }
+  }
+  if(released){
+    // All addresses share the very same one-second bin on the feed.
+    rect(L,C-1,R-L,2,'#fff');
+    for(let i=0;i<b.n;i+=16)rect(x(i),C-3,px,6,'#fff');
+    const f=min(.152*H,(R-L)/5.25);
+    type(b.published.slice(11,19),W/2,C-f*.69,f,'#fff','center');
+    type(date(b.published)+'    /    UTC',W/2,C+f*.42,small*1.45,'#fff','center',R-L);
+  }else{
+    rect(L,C,R-L,px,'#666');
+    for(let i=0;i<=b.n;i+=8){
+      const h=i%64===0?gap*.55:gap*.21;
+      rect(x(i),C-h/2,px,h,'#aaa');
+    }
+    if(scanning){
+      const head=x(s.k);
+      rect(L,C,head-L,1,'#fff');
+      rect(head-1,top-6*unit,3*unit,bottom-top+12*unit,'#000');
+      rect(head,top-6*unit,max(px,unit),bottom-top+12*unit);
+      const w=max(4,8*unit);
+      rect(head-w/2,top-w,w,w);rect(head-w/2,bottom,w,w);
+      const sample=s.d.start+progress(s.d.on+floor((s.t-s.d.on)/quantum)*quantum,s.d.on,s.d.span,s.d.n)-1;
+      const symbol=b.symbols[abs(b.marks[sample])-1], tag=(b.marks[sample]>0?'+ ':'− ')+symbol;
+      const fs=min(gap*1.04,small*1.14), span=fs*6.8;
+      const tx=max(L,min(R-span,head-span/2));
+      rect(tx,C-gap*.74,span,gap*1.48);
+      type(tag,tx+span/2,C,fs,'#000','center',span-4);
+    }
+  }
+  for(const a of [L,R])for(const y of [top,bottom])cross(a,y,4*unit);
+}
+// Exact archive denominator. Pack in columns, largest timestamps first.
+// Draw only on a new beat. Each cut adds one whole publication second.
+function archive(t){
+  const count=min(batches.length,1+floor((t-overview)/burst));
+  const n=batches.slice(0,count).reduce((sum,b)=>sum+b.n,0);
+  const stamp=batches[count-1].published;
+  const w=R-L,h=extent*2+gap*2;
+  const rows=ceil(Math.sqrt(data.eligible*h/w)/8)*8;
+  const cols=ceil(data.eligible/rows);
+  const dx=w/(cols+floor((cols-1)/16)*.8), dy=h/(rows+(rows/8-1)*.8);
+  const x=i=>L+dx*(i+floor(i/16)*.8),y=j=>C-h/2+dy*(j+floor(j/8)*.8);
+  for(let i=0;i<data.eligible;i++){
+    const col=floor(i/rows), row=i%rows;
+    rect(x(col),y(row),dx*.56,dy*.56,i<n?'#fff':'#414141');
+  }
+  for(const a of [L,R])for(const v of [C-h/2-5,C+h/2+5])cross(a,v,unit*4);
+  const f=small, m=min(41*unit,w/24);
+  type('ONE SECOND',L,H*.042,f);
+  type('CAPITOL TRADES',R,H*.042,f,'#ccc','right');
+  type('ARCHIVE',phone?L:W*.5,H*(phone ? .083 : .042),f,'#ccc',phone?'left':'center');
+  type('1 DOT = 1 TRADE',L,H*.131,f);
+  type('ALL '+number(data.eligible)+' TRADES',R,H*.131,f,'#fff','right');
+  type(pad(count)+' / '+batches.length,L,H*.835,f);
+  const caption=count===batches.length?'DISTINCT UTC TIMESTAMPS':date(stamp)+'   '+stamp.slice(11,19)+' UTC';
+  type(caption,R,H*.835,f,'#ccc','right',w*.74);
+  const pct=(100*n/data.eligible).toFixed(1)+'%';
+  type(pct,L,H*(phone ? .886 : .904),phone?w*.068:m);
+  type(number(n)+' TRADES',phone?R:W*.5,H*(phone ? .886 : .904),phone?w*.049:m*.78,'#fff',phone?'right':'center');
+  type(plural(count,'PUBLICATION SECOND'),phone?L:R,H*(phone ? .933 : .904),phone?f*1.12:m*.57,'#fff',phone?'left':'right',phone?w*.65:w*.32);
+  controls('ARCHIVE TOTAL',w,f);
+}
+function labels(b,index,s){
+  const w=R-L, f=small, {mode,d,k}=s;
+  const scan=mode==='scan', released=mode==='release';
+  const members=(b.members||[]).map(([m])=>m.toUpperCase()).join('  /  ');
+  const owners=(b.owners||[]).map(([m,n])=>m.toUpperCase().replace('-',' ')+' '+n).join('  /  ');
+  const mark='ONE SECOND   '+pad(index+1)+'/'+pad(batches.length);
+  type(mark,L,H*.042,f);
+  type('CAPITOL TRADES',R,H*.042,f,'#ccc','right');
+  if(!phone)type('DISCLOSURES   /   '+members,W*.5,H*.042,f,'#ccc','center',w*.45);
+  else type(members+'     '+owners,L,H*.081,f*.93,'#ccc','left',w);
+  if(!phone)type(owners,W*.5,H*.075,f*.88,'#999','center',w*.49);
+  if(mode==='solo'){
+    type('↑ BUYS',L,H*.131,f*1.12);
+    type('↓ SALES',L,H*.835,f*1.12);
+    type('ONE DATE',W/2,H*.131,f,'#ccc','center');
+    type(k+' / '+d.n,R,H*.131,f*1.12,'#fff','right');
+    type('1 LINE = 1 TRADE',R,H*.835,f,'#ccc','right');
+  }else if(!released){
+    const shown=mode==='peaks'?b.peaks:d&&!scan?[d]:null;
+    let buys=b.prefix[k],sales=k-buys;
+    if(shown){
+      let left=mode==='peaks'?k:d.n;
+      buys=sales=0;
+      for(const row of shown){
+        const n=min(left,row.n), up=b.prefix[row.start+n]-b.prefix[row.start];
+        buys+=up; sales+=n-up; left-=n;
+      }
+    }
+    const scope=scan?' SO FAR':'';
+    type('↑ BUYS'+scope+'  '+buys,L,H*.131,f*1.12,'#fff','left',w*.28);
+    type('↓ SALES'+scope+'  '+sales,L,H*.835,f*1.12,'#fff','left',w*.28);
+    type('DAYS TO PUBLICATION',W/2,H*.131,f,'#ccc','center',w*.405);
+    type('1 LINE = 1 TRADE',R,H*.835,f,'#bbb','right');
+    const range=mode==='peaks'?b.peaks.filter(row=>chosen(s,b,row)):b.days;
+    const lag=d?plural(d.lag,'DAY'):range.length===1?plural(range[0].lag,'DAY'):range.at(-1).lag+'–'+range[0].lag+' D';
+    type(lag,R,H*.131,f,'#fff','right',w*.26);
+  }else{
+    type('PUBLISHED BY CAPITOL TRADES',W/2,H*.19,f*1.12,'#fff','center',w);
+  }
+  let primary, secondary, detail;
+  if(mode==='peaks'){
+    primary=(100*k/b.n).toFixed(1)+'%';
+    secondary=b.peaks.filter(d=>chosen(s,b,d)).map(d=>pretty(d.stamp)).join('  +  ');
+    detail=k+' OF '+b.n+' TRADES';
+  }else if(d){
+    primary=date(d.stamp);
+    secondary=d.sales===0?'ALL '+d.buys+' BUYS':d.buys===0?'ALL '+d.sales+' SALES':plural(d.buys,'BUY')+'  /  '+plural(d.sales,'SALE');
+    if(d.n===1) secondary=d.buys?'1 BUY':'1 SALE';
+    detail='PUBLISHED '+plural(d.lag,'DAY')+' LATER';
+    if(scan)detail=pad(k,3)+' / '+b.n+' TRADES';
+  }else{
+    primary=b.n+' TRADES';
+    secondary=b.days.length+' DATES';
+    detail=released?'1 PUBLICATION SECOND':b.issuerCount+' ISSUERS';
+  }
+  const main=min(43*unit, w/24);
+  if(phone){
+    type(primary,L,H*.886,w*.064,'#fff','left',w*.49);
+    type(secondary,R,H*.886,w*.039,'#fff','right',w*.49);
+    type(detail,L,H*.933,f*1.12,'#ccc','left',w*.67);
+  }else{
+    type(primary,L,H*.904,main,'#fff','left',w*.33);
+    type(secondary,W*.50,H*.904,main*.70,'#fff','center',w*.35);
+    type(detail,R,H*.904,main*.56,'#fff','right',w*.30);
+  }
+  const status=mode==='inspect'?'INSPECT':mode==='peaks'?'BUSIEST DATES':mode==='solo'?'LARGEST BUY / SELL GAP':released?'PUBLICATION':scan?'ON THIS DATE':'ALL DATES';
+  controls(status,w,f);
+}
+function controls(status,w,f){
+  const hint=paused?'PLAY':'PAUSE';
+  type(status,L,H*.971,f*.88,'#aaa','left',w*.48);
+  if(interactive){
+    if(!phone)type('SPACE  '+hint+'     ↑ ↓  DATE     ← →  BATCH',W/2,H*.971,f*.86,'#aaa','center',w*.45);
+    if(phone)type('TAP TO '+hint,R,H*.933,f,'#ccc','right');
+  }
+}
+
+let last,elapsed=0,frameId,inspect=null;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+const interactive=parent===window||location.protocol==='about:';
+let paused=interactive&&reduce.matches;
+function current(){return batches[floor(elapsed/cycle)%batches.length];}
+function draw(){
+  const index=floor(elapsed/cycle)%batches.length, b=batches[index];
+  const s=read(b,elapsed%cycle,inspect);
+  const hold=s.mode==='archive'?floor((s.t-overview)/burst):s.mode==='all'||s.mode==='release'?s.mode:null;
+  const exposure=hold===null?null:[index,hold,paused].join('/');
+  if(exposure && lastExposure===exposure)return;
+  lastExposure=exposure;
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  if(s.mode==='archive'){archive(s.t);return;}
+  if(s.mode==='solo')magnify(b,s);else raster(b,s);
+  labels(b,index,s);
+}
+function animate(now){
+  frameId=0;
+  if(paused||document.hidden)return;
+  if(last!=null)elapsed+=(now-last)/1000;
+  last=now;draw();
+  frameId=requestAnimationFrame(animate);
+}
+function resume(){
+  last=null;
+  if(!frameId&&!paused&&!document.hidden)frameId=requestAnimationFrame(animate);
+}
+function setPaused(value){
+  paused=value;
+  if(!paused)inspect=null;
+  draw();resume();
+}
+function selectDay(d){
+  inspect=d.i;
+  elapsed=floor(elapsed/cycle)*cycle+d.on;
+  setPaused(true);
+}
+addEventListener('resize',()=>{resize();draw();});
+document.addEventListener('visibilitychange',resume);
+if(interactive){
+  cv.addEventListener('click',e=>{
+    const mode=read(current(),elapsed%cycle,inspect).mode;
+    if(e && mode!=='archive'&&mode!=='release'&& e.clientY>C-extent-gap&&e.clientY<C+extent+gap&&e.clientX>=L&&e.clientX<R){
+      const b=current(), i=floor((e.clientX-L)/(R-L)*b.n);
+      const d=mode==='solo'?b.solo:b.days.find(d=>d.start+d.n>i);
+      if(inspect!==d.i){selectDay(d);return;}
+    }
+    setPaused(!paused);
+  });
+  reduce.addEventListener('change',()=>setPaused(reduce.matches));
+}
+addEventListener('keydown',e=>{
+  if(!interactive||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(e.code==='Space')setPaused(!paused);
+  else if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+    elapsed=(floor(elapsed/cycle)+(e.key==='ArrowRight'?1:-1)+batches.length)%batches.length*cycle;
+    inspect=null; resume();draw();
+  }else if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+    const b=current(), cursor=read(b,elapsed%cycle,inspect).d;
+    const step=e.key==='ArrowDown'?1:-1;
+    selectDay(b.days[((cursor?cursor.i:step>0?-1:0)+step+b.days.length)%b.days.length]);
+  }else return;
+  e.preventDefault();
+});
+resize();draw();resume();
+})();
+</script>
+</body>
+</html>

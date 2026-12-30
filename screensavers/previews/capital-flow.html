@@ -1,0 +1,491 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scene 01 — Capital Flow</title>
+<style id="fullscreen-base">
+:root { color-scheme: dark; }
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #000;
+}
+body { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+.cf-wrap, .ld-wrap {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  min-height: 0 !important;
+  aspect-ratio: auto !important;
+  border-radius: 0 !important;
+  overflow: hidden !important;
+  background: #000 !important;
+}
+.cf-wrap canvas, .ld-wrap canvas {
+  display: block !important;
+  width: 100% !important;
+  height: 100% !important;
+}
+</style>
+<script>/* Shared by the native savers and their isolated website previews. */
+(() => {
+  'use strict';
+  const preview = true;
+  // Native savers use WebKit's own vsync-driven requestAnimationFrame, like
+  // the website. A pacing layer here skipped frames whenever a callback
+  // arrived a fraction of a millisecond early, producing 16/33 ms judder.
+  if (preview) {
+    const controlled = parent !== window;
+    const nativeRAF = window.requestAnimationFrame.bind(window);
+    const nativeCancel = window.cancelAnimationFrame.bind(window);
+    const pending = new Map();
+    const interval = 1000 / 60;
+    let playing = !controlled, initialFrame = controlled, nativeId = 0, nextId = 0;
+    let lastRendered = null, lastTick = null, animationTime = 0;
+    const visible = () => !document.hidden;
+    function schedule() {
+      if (!nativeId && pending.size && visible() && (playing || initialFrame)) {
+        nativeId = nativeRAF(tick);
+      }
+    }
+    function tick(timestamp) {
+      nativeId = 0;
+      if (!visible() || (!playing && !initialFrame)) return;
+      if (lastRendered !== null && timestamp - lastRendered < interval - 0.5) {
+        schedule();
+        return;
+      }
+      if (lastTick !== null) animationTime += timestamp - lastTick;
+      lastTick = timestamp;
+      // Preserve the cadence across slightly late vsyncs. Resetting to each
+      // timestamp can turn 60 Hz into 30 Hz when a callback is just late.
+      lastRendered = lastRendered === null ? timestamp :
+        timestamp - ((timestamp - lastRendered + 0.5) % interval) + 0.5;
+      initialFrame = false;
+      const callbacks = [...pending.values()];
+      pending.clear();
+      for (const callback of callbacks) callback(animationTime);
+      if (!playing) lastTick = null;
+      schedule();
+    }
+    window.requestAnimationFrame = callback => {
+      const id = ++nextId;
+      pending.set(id, callback);
+      schedule();
+      return id;
+    };
+    window.cancelAnimationFrame = id => {
+      pending.delete(id);
+      if (!pending.size && nativeId) { nativeCancel(nativeId); nativeId = 0; }
+    };
+    function setPlaying(value) {
+      if (playing === value) return;
+      playing = value;
+      lastTick = null;
+      lastRendered = null;
+      if (nativeId) { nativeCancel(nativeId); nativeId = 0; }
+      schedule();
+    }
+    window.__capitolSetPlaying = setPlaying;
+    if (controlled) {
+      window.addEventListener('message', event => {
+        if (event.source !== parent || event.origin !== location.origin) return;
+        if (event.data === 'cam:play') setPlaying(true);
+        else if (event.data === 'cam:pause') setPlaying(false);
+        else if (event.data?.type === 'capitol-preview-control') setPlaying(event.data.playing === true);
+      });
+      window.addEventListener('load', () => parent.postMessage({type:'capitol-preview-ready'}, location.origin));
+    }
+    document.addEventListener('visibilitychange', () => {
+      lastTick = null;
+      lastRendered = null;
+      if (document.hidden && nativeId) { nativeCancel(nativeId); nativeId = 0; }
+      schedule();
+    });
+  }
+  // Diagnostics builds (build.py --stats) overlay live frame timing measured
+  // inside the real screensaver host.
+  if (!preview && window.__capitolStats) {
+    const raf = window.requestAnimationFrame.bind(window), intervals = [], work = [];
+    let last = 0;
+    window.requestAnimationFrame = callback => raf(ts => {
+      const start = performance.now();
+      callback(ts);
+      work.push(performance.now() - start);
+      if (last) intervals.push(ts - last);
+      last = ts;
+    });
+    const pct = (values, p) => values.slice().sort((a, b) => a - b)[Math.min(values.length - 1, Math.floor(values.length * p))] || 0;
+    window.addEventListener('load', () => {
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;right:12px;bottom:64px;z-index:9;padding:4px 6px;background:rgba(0,0,0,.75);' +
+        'color:#fff;font:11px ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none';
+      document.body.appendChild(box);
+      setInterval(() => {
+        const frames = intervals.length, slow = intervals.filter(v => v > 20).length;
+        box.textContent = (frames ? (1000 * frames / intervals.reduce((a, b) => a + b, 0)).toFixed(1) : '0') + ' fps  ' +
+          'frame p95 ' + pct(intervals, .95).toFixed(1) + ' max ' + pct(intervals, 1).toFixed(1) + ' ms  ' +
+          'late ' + slow + '\nscript p95 ' + pct(work, .95).toFixed(1) + ' ms  ' + (window.__capitolGPU ? 'GPU' : 'CPU') +
+          ' ' + (document.querySelector('canvas') || {}).width + '\u00d7' + (document.querySelector('canvas') || {}).height;
+        intervals.length = 0; work.length = 0;
+      }, 2000);
+    });
+  }
+  // Text fitting repeatedly measures the same ticker/member labels. Bound the
+  // cache so weekly data updates cannot cause unlimited retained metrics.
+  window.__capitolCacheText = ctx => {
+    const measure = ctx.measureText.bind(ctx), metrics = new Map();
+    ctx.measureText = text => {
+      const key = JSON.stringify([ctx.font, ctx.direction, ctx.fontKerning, ctx.letterSpacing, String(text)]);
+      if (metrics.has(key)) return metrics.get(key);
+      const value = measure(text);
+      if (metrics.size >= 2048) metrics.clear();
+      metrics.set(key, value);
+      return value;
+    };
+  };
+
+  // Rasterize ticker labels once per resize, then composite the same glyphs
+  // at fractional positions. One bounded atlas avoids hundreds of canvases.
+  window.__capitolCreateLabelAtlas = (labels, font, maxWidth, dpr) => {
+    const cellW = Math.ceil(maxWidth) + 4, cellH = 28, columns = 8;
+    const rows = Math.max(1, Math.ceil(labels.length / columns));
+    let scale = Math.min(dpr, Math.sqrt(4000000 / (columns * cellW * rows * cellH)));
+    // Include cell rounding in the allocation budget, not just ideal area.
+    while (columns * Math.ceil(cellW * scale) * rows * Math.ceil(cellH * scale) > 4000000) scale *= 0.99;
+    const atlas = document.createElement('canvas');
+    const pw = Math.ceil(cellW * scale), ph = Math.ceil(cellH * scale);
+    atlas.width = columns * pw; atlas.height = rows * ph;
+    const paint = atlas.getContext('2d');
+    paint.scale(scale, scale); paint.font = font; paint.fillStyle = '#fff';
+    const widths = [];
+    for (let i = 0; i < labels.length; i++) {
+      widths.push(paint.measureText(labels[i]).width);
+      paint.fillText(labels[i], (i % columns) * pw / scale + 2,
+        Math.floor(i / columns) * ph / scale + 20, maxWidth);
+    }
+    return {
+      widths,
+      draw(ctx, index, x, y, alpha) {
+        const previous = ctx.globalAlpha;
+        ctx.globalAlpha = previous * alpha;
+        ctx.drawImage(atlas, (index % columns) * pw, Math.floor(index / columns) * ph,
+          pw, ph, x - 2, y - 20, pw / scale, ph / scale);
+        ctx.globalAlpha = previous;
+      }
+    };
+  };
+})();
+</script>
+<meta name="robots" content="noindex">
+</head>
+<body>
+<h2 class="sr-only">Scene 01, Capital Flow: black-and-white data visualization of Capitol Trades disclosed congressional trading volume. A cumulative total-flow line climbs to $2.27B in disclosed trading volume while net cumulative flow snakes faintly beneath it, and a rotating LIDAR-style financial bull sits behind the data field.</h2>
+<style>
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.cf-wrap{position:relative;width:100%;aspect-ratio:3/2;min-height:440px;background:#000;border-radius:var(--border-radius-lg);overflow:hidden}
+.cf-wrap canvas{display:block;width:100%;height:100%}
+</style>
+<div class="cf-wrap"><canvas id="cf-canvas"></canvas></div>
+<script>
+const cv = document.getElementById('cf-canvas');
+const ctx=cv.getContext('2d', {alpha:false});
+window.__capitolCacheText(ctx);
+let W=0,H=0,DPR=1;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function randnFrom(rng){let s=true,c=0;return function(){if(!s){s=true;return c;}let u=0,v=0;while(u===0)u=rng();while(v===0)v=rng();const m=Math.sqrt(-2*Math.log(u));c=m*Math.sin(2*Math.PI*v);s=false;return m*Math.cos(2*Math.PI*v);};}
+
+const RAW_DATA = {"meta":{"from":"2023-06-30","to":"2026-12-11","source":"CAPITOL TRADES","pages":348,"count":34800,"buySellCount":34662,"valueBasis":"disclosed value; gross volume sums buys and sells; net flow uses buys positive and sells negative","skippedTypes":{"exchange":120,"receive":16},"skippedAnomalousDates":2,"totalGross":2032563655,"totalBuy":987438260,"totalSell":1045125395,"publicVolumeTotal":2273000000,"publicVolumeSource":"Capitol Trades public 3-year volume total, read 2026-06-14"},"weeks":[{"i":0,"t":1687737600000,"net":-73000,"gross":73000,"buy":0,"sell":73000,"cum":-73000},{"i":1,"t":1688342400000,"net":6000000,"gross":6096000,"buy":6048000,"sell":48000,"cum":5927000},{"i":2,"t":1688947200000,"net":40500,"gross":568500,"buy":304500,"sell":264000,"cum":5967500},{"i":3,"t":1689552000000,"net":-3000000,"gross":3000000,"buy":0,"sell":3000000,"cum":2967500},{"i":4,"t":1690156800000,"net":0,"gross":0,"buy":0,"sell":0,"cum":2967500},{"i":5,"t":1690761600000,"net":5968000,"gross":6032000,"buy":6000000,"sell":32000,"cum":8935500},{"i":6,"t":1691366400000,"net":8000,"gross":8000,"buy":8000,"sell":0,"cum":8943500},{"i":7,"t":1691971200000,"net":-8000,"gross":8000,"buy":0,"sell":8000,"cum":8935500},{"i":8,"t":1692576000000,"net":-16000,"gross":6016000,"buy":3000000,"sell":3016000,"cum":8919500},{"i":9,"t":1693180800000,"net":23500,"gross":120500,"buy":72000,"sell":48500,"cum":8943000},{"i":10,"t":1693785600000,"net":750000,"gross":750000,"buy":750000,"sell":0,"cum":9693000},{"i":11,"t":1694390400000,"net":2992000,"gross":3008000,"buy":3000000,"sell":8000,"cum":12685000},{"i":12,"t":1694995200000,"net":-8000,"gross":24000,"buy":8000,"sell":16000,"cum":12677000},{"i":13,"t":1695600000000,"net":1532500,"gross":7564500,"buy":4548500,"sell":3016000,"cum":14209500},{"i":14,"t":1696204800000,"net":-750000,"gross":750000,"buy":0,"sell":750000,"cum":13459500},{"i":15,"t":1696809600000,"net":-750000,"gross":766000,"buy":8000,"sell":758000,"cum":12709500},{"i":16,"t":1697414400000,"net":-3175000,"gross":3319000,"buy":72000,"sell":3247000,"cum":9534500},{"i":17,"t":1698019200000,"net":-3010000,"gross":3140000,"buy":65000,"sell":3075000,"cum":6524500},{"i":18,"t":1698624000000,"net":-6042500,"gross":6123500,"buy":40500,"sell":6083000,"cum":482000},{"i":19,"t":1699228800000,"net":905000,"gross":905000,"buy":905000,"sell":0,"cum":1387000},{"i":20,"t":1699833600000,"net":-726000,"gross":806000,"buy":40000,"sell":766000,"cum":661000},{"i":21,"t":1700438400000,"net":32000,"gross":32000,"buy":32000,"sell":0,"cum":693000},{"i":22,"t":1701043200000,"net":399500,"gross":431500,"buy":415500,"sell":16000,"cum":1092500},{"i":23,"t":1701648000000,"net":0,"gross":0,"buy":0,"sell":0,"cum":1092500},{"i":24,"t":1702252800000,"net":-8000,"gross":8000,"buy":0,"sell":8000,"cum":1084500},{"i":25,"t":1702857600000,"net":-88000,"gross":104000,"buy":8000,"sell":96000,"cum":996500},{"i":26,"t":1703462400000,"net":-143000,"gross":336000,"buy":96500,"sell":239500,"cum":853500},{"i":27,"t":1704067200000,"net":892000,"gross":1084000,"buy":988000,"sell":96000,"cum":1745500},{"i":28,"t":1704672000000,"net":-8000,"gross":158000,"buy":75000,"sell":83000,"cum":1737500},{"i":29,"t":1705276800000,"net":-340500,"gross":340500,"buy":0,"sell":340500,"cum":1397000},{"i":30,"t":1705881600000,"net":-3075000,"gross":3075000,"buy":0,"sell":3075000,"cum":-1678000},{"i":31,"t":1706486400000,"net":6480500,"gross":7054500,"buy":6767500,"sell":287000,"cum":4802500},{"i":32,"t":1707091200000,"net":-2975000,"gross":4038000,"buy":531500,"sell":3506500,"cum":1827500},{"i":33,"t":1707696000000,"net":-17031000,"gross":26220000,"buy":4594500,"sell":21625500,"cum":-15203500},{"i":34,"t":1708300800000,"net":834500,"gross":4640500,"buy":2737500,"sell":1903000,"cum":-14369000},{"i":35,"t":1708905600000,"net":1383500,"gross":10972500,"buy":6178000,"sell":4794500,"cum":-12985500},{"i":36,"t":1709510400000,"net":-28249753,"gross":46302247,"buy":9026247,"sell":37276000,"cum":-41235253},{"i":37,"t":1710115200000,"net":-30031000,"gross":36983000,"buy":3476000,"sell":33507000,"cum":-71266253},{"i":38,"t":1710720000000,"net":-2221130,"gross":15114130,"buy":6446500,"sell":8667630,"cum":-73487383},{"i":39,"t":1711324800000,"net":-6097000,"gross":18743000,"buy":6323000,"sell":12420000,"cum":-79584383},{"i":40,"t":1711929600000,"net":2034500,"gross":6578500,"buy":4306500,"sell":2272000,"cum":-77549883},{"i":41,"t":1712534400000,"net":-2711950,"gross":8969950,"buy":3129000,"sell":5840950,"cum":-80261833},{"i":42,"t":1713139200000,"net":-1479000,"gross":4640000,"buy":1580500,"sell":3059500,"cum":-81740833},{"i":43,"t":1713744000000,"net":11918000,"gross":17733000,"buy":14825500,"sell":2907500,"cum":-69822833},{"i":44,"t":1714348800000,"net":-1521500,"gross":8834500,"buy":3656500,"sell":5178000,"cum":-71344333},{"i":45,"t":1714953600000,"net":-2540000,"gross":10436000,"buy":3948000,"sell":6488000,"cum":-73884333},{"i":46,"t":1715558400000,"net":-2202500,"gross":19595500,"buy":8696500,"sell":10899000,"cum":-76086833},{"i":47,"t":1716163200000,"net":4771000,"gross":16712000,"buy":10741500,"sell":5970500,"cum":-71315833},{"i":48,"t":1716768000000,"net":1505000,"gross":7527000,"buy":4516000,"sell":3011000,"cum":-69810833},{"i":49,"t":1717372800000,"net":-4599000,"gross":9222000,"buy":2311500,"sell":6910500,"cum":-74409833},{"i":50,"t":1717977600000,"net":723000,"gross":5998000,"buy":3360500,"sell":2637500,"cum":-73686833},{"i":51,"t":1718582400000,"net":2782500,"gross":9335500,"buy":6059000,"sell":3276500,"cum":-70904333},{"i":52,"t":1719187200000,"net":3726000,"gross":13346000,"buy":8536000,"sell":4810000,"cum":-67178333},{"i":53,"t":1719792000000,"net":-1870500,"gross":8076500,"buy":3103000,"sell":4973500,"cum":-69048833},{"i":54,"t":1720396800000,"net":-119000,"gross":2338000,"buy":1109500,"sell":1228500,"cum":-69167833},{"i":55,"t":1721001600000,"net":-1038500,"gross":4479500,"buy":1720500,"sell":2759000,"cum":-70206333},{"i":56,"t":1721606400000,"net":-719000,"gross":16209000,"buy":7745000,"sell":8464000,"cum":-70925333},{"i":57,"t":1722211200000,"net":-877447,"gross":10329447,"buy":4726000,"sell":5603447,"cum":-71802780},{"i":58,"t":1722816000000,"net":-16276500,"gross":25364500,"buy":4544000,"sell":20820500,"cum":-88079280},{"i":59,"t":1723420800000,"net":-2827500,"gross":7858500,"buy":2515500,"sell":5343000,"cum":-90906780},{"i":60,"t":1724025600000,"net":84000,"gross":5070000,"buy":2577000,"sell":2493000,"cum":-90822780},{"i":61,"t":1724630400000,"net":-22318500,"gross":34117500,"buy":5899500,"sell":28218000,"cum":-113141280},{"i":62,"t":1725235200000,"net":558515,"gross":4199485,"buy":2379000,"sell":1820485,"cum":-112582765},{"i":63,"t":1725840000000,"net":2543000,"gross":6295000,"buy":4419000,"sell":1876000,"cum":-110039765},{"i":64,"t":1726444800000,"net":-1967500,"gross":7452500,"buy":2742500,"sell":4710000,"cum":-112007265},{"i":65,"t":1727049600000,"net":-1031500,"gross":4144500,"buy":1556500,"sell":2588000,"cum":-113038765},{"i":66,"t":1727654400000,"net":-5420000,"gross":8023000,"buy":1301500,"sell":6721500,"cum":-118458765},{"i":67,"t":1728259200000,"net":362000,"gross":4845000,"buy":2603500,"sell":2241500,"cum":-118096765},{"i":68,"t":1728864000000,"net":1110500,"gross":4957500,"buy":3034000,"sell":1923500,"cum":-116986265},{"i":69,"t":1729468800000,"net":-1005000,"gross":6073000,"buy":2534000,"sell":3539000,"cum":-117991265},{"i":70,"t":1730073600000,"net":3583771,"gross":10301771,"buy":6942771,"sell":3359000,"cum":-114407494},{"i":71,"t":1730678400000,"net":1449000,"gross":4376000,"buy":2912500,"sell":1463500,"cum":-112958494},{"i":72,"t":1731283200000,"net":700000,"gross":6674000,"buy":3687000,"sell":2987000,"cum":-112258494},{"i":73,"t":1731888000000,"net":-12983500,"gross":34100500,"buy":10558500,"sell":23542000,"cum":-125241994},{"i":74,"t":1732492800000,"net":4479500,"gross":5461500,"buy":4970500,"sell":491000,"cum":-120762494},{"i":75,"t":1733097600000,"net":600500,"gross":5931500,"buy":3266000,"sell":2665500,"cum":-120161994},{"i":76,"t":1733702400000,"net":-1097000,"gross":2419000,"buy":661000,"sell":1758000,"cum":-121258994},{"i":77,"t":1734307200000,"net":5655500,"gross":31890500,"buy":18773000,"sell":13117500,"cum":-115603494},{"i":78,"t":1734912000000,"net":-15102500,"gross":17425500,"buy":1161500,"sell":16264000,"cum":-130705994},{"i":79,"t":1735516800000,"net":-22340500,"gross":26457500,"buy":2058500,"sell":24399000,"cum":-153046494},{"i":80,"t":1736121600000,"net":710000,"gross":8370000,"buy":4540000,"sell":3830000,"cum":-152336494},{"i":81,"t":1736726400000,"net":2744500,"gross":18154500,"buy":10449500,"sell":7705000,"cum":-149591994},{"i":82,"t":1737331200000,"net":612500,"gross":9681500,"buy":5147000,"sell":4534500,"cum":-148979494},{"i":83,"t":1737936000000,"net":4684500,"gross":13199500,"buy":8942000,"sell":4257500,"cum":-144294994},{"i":84,"t":1738540800000,"net":1105000,"gross":15495000,"buy":8300000,"sell":7195000,"cum":-143189994},{"i":85,"t":1739145600000,"net":4133500,"gross":24083500,"buy":14108500,"sell":9975000,"cum":-139056494},{"i":86,"t":1739750400000,"net":765300,"gross":3884300,"buy":2324800,"sell":1559500,"cum":-138291194},{"i":87,"t":1740355200000,"net":13566000,"gross":32362000,"buy":22964000,"sell":9398000,"cum":-124725194},{"i":88,"t":1740960000000,"net":974000,"gross":7959000,"buy":4466500,"sell":3492500,"cum":-123751194},{"i":89,"t":1741564800000,"net":-895000,"gross":8576000,"buy":3840500,"sell":4735500,"cum":-124646194},{"i":90,"t":1742169600000,"net":-6684000,"gross":13693000,"buy":3504500,"sell":10188500,"cum":-131330194},{"i":91,"t":1742774400000,"net":3237000,"gross":16979000,"buy":10108000,"sell":6871000,"cum":-128093194},{"i":92,"t":1743379200000,"net":4896823,"gross":18937823,"buy":11917323,"sell":7020500,"cum":-123196371},{"i":93,"t":1743984000000,"net":-31291000,"gross":48791000,"buy":8750000,"sell":40041000,"cum":-154487371},{"i":94,"t":1744588800000,"net":5136500,"gross":13556500,"buy":9346500,"sell":4210000,"cum":-149350871},{"i":95,"t":1745193600000,"net":1510500,"gross":6362500,"buy":3936500,"sell":2426000,"cum":-147840371},{"i":96,"t":1745798400000,"net":501000,"gross":5731000,"buy":3116000,"sell":2615000,"cum":-147339371},{"i":97,"t":1746403200000,"net":1072000,"gross":8254000,"buy":4663000,"sell":3591000,"cum":-146267371},{"i":98,"t":1747008000000,"net":-13922500,"gross":19014500,"buy":2546000,"sell":16468500,"cum":-160189871},{"i":99,"t":1747612800000,"net":1378000,"gross":5265000,"buy":3321500,"sell":1943500,"cum":-158811871},{"i":100,"t":1748217600000,"net":1251000,"gross":4220000,"buy":2735500,"sell":1484500,"cum":-157560871},{"i":101,"t":1748822400000,"net":-2197500,"gross":21908500,"buy":9855500,"sell":12053000,"cum":-159758371},{"i":102,"t":1749427200000,"net":-1691611,"gross":13509389,"buy":5908889,"sell":7600500,"cum":-161449982},{"i":103,"t":1750032000000,"net":990460,"gross":18807460,"buy":9898960,"sell":8908500,"cum":-160459522},{"i":104,"t":1750636800000,"net":-5822000,"gross":26642000,"buy":10410000,"sell":16232000,"cum":-166281522},{"i":105,"t":1751241600000,"net":2096231,"gross":6525231,"buy":4310731,"sell":2214500,"cum":-164185291},{"i":106,"t":1751846400000,"net":3800500,"gross":6388500,"buy":5094500,"sell":1294000,"cum":-160384791},{"i":107,"t":1752451200000,"net":4116148,"gross":13353148,"buy":8734648,"sell":4618500,"cum":-156268643},{"i":108,"t":1753056000000,"net":2743000,"gross":8206000,"buy":5474500,"sell":2731500,"cum":-153525643},{"i":109,"t":1753660800000,"net":5728000,"gross":15219000,"buy":10473500,"sell":4745500,"cum":-147797643},{"i":110,"t":1754265600000,"net":461000,"gross":8635000,"buy":4548000,"sell":4087000,"cum":-147336643},{"i":111,"t":1754870400000,"net":4475000,"gross":8029000,"buy":6252000,"sell":1777000,"cum":-142861643},{"i":112,"t":1755475200000,"net":574500,"gross":10686500,"buy":5630500,"sell":5056000,"cum":-142287143},{"i":113,"t":1756080000000,"net":540000,"gross":20063000,"buy":10301500,"sell":9761500,"cum":-141747143},{"i":114,"t":1756684800000,"net":968500,"gross":6621500,"buy":3795000,"sell":2826500,"cum":-140778643},{"i":115,"t":1757289600000,"net":1810000,"gross":8547000,"buy":5178500,"sell":3368500,"cum":-138968643},{"i":116,"t":1757894400000,"net":-219735,"gross":2355735,"buy":1068000,"sell":1287735,"cum":-139188378},{"i":117,"t":1758499200000,"net":-998500,"gross":5736500,"buy":2369000,"sell":3367500,"cum":-140186878},{"i":118,"t":1759104000000,"net":4127382,"gross":19722618,"buy":11925000,"sell":7797618,"cum":-136059496},{"i":119,"t":1759708800000,"net":-1169724,"gross":16947724,"buy":7889000,"sell":9058724,"cum":-137229220},{"i":120,"t":1760313600000,"net":-1304540,"gross":4349460,"buy":1522460,"sell":2827000,"cum":-138533760},{"i":121,"t":1760918400000,"net":438500,"gross":6058500,"buy":3248500,"sell":2810000,"cum":-138095260},{"i":122,"t":1761523200000,"net":-4867500,"gross":17563500,"buy":6348000,"sell":11215500,"cum":-142962760},{"i":123,"t":1762128000000,"net":3899000,"gross":8194000,"buy":6046500,"sell":2147500,"cum":-139063760},{"i":124,"t":1762732800000,"net":29246000,"gross":35757000,"buy":32501500,"sell":3255500,"cum":-109817760},{"i":125,"t":1763337600000,"net":2302000,"gross":7337000,"buy":4819500,"sell":2517500,"cum":-107515760},{"i":126,"t":1763942400000,"net":181860,"gross":3562140,"buy":1872000,"sell":1690140,"cum":-107333900},{"i":127,"t":1764547200000,"net":1537000,"gross":5097000,"buy":3317000,"sell":1780000,"cum":-105796900},{"i":128,"t":1765152000000,"net":77500,"gross":3922500,"buy":2000000,"sell":1922500,"cum":-105719400},{"i":129,"t":1765756800000,"net":4153500,"gross":8158500,"buy":6156000,"sell":2002500,"cum":-101565900},{"i":130,"t":1766361600000,"net":-21798500,"gross":23204500,"buy":703000,"sell":22501500,"cum":-123364400},{"i":131,"t":1766966400000,"net":71546500,"gross":116916500,"buy":94231500,"sell":22685000,"cum":-51817900},{"i":132,"t":1767571200000,"net":-112000,"gross":5069000,"buy":2478500,"sell":2590500,"cum":-51929900},{"i":133,"t":1768176000000,"net":4796500,"gross":10093500,"buy":7445000,"sell":2648500,"cum":-47133400},{"i":134,"t":1768780800000,"net":-4158500,"gross":11088500,"buy":3465000,"sell":7623500,"cum":-51291900},{"i":135,"t":1769385600000,"net":2864500,"gross":16555500,"buy":9710000,"sell":6845500,"cum":-48427400},{"i":136,"t":1769990400000,"net":7616500,"gross":14991500,"buy":11304000,"sell":3687500,"cum":-40810900},{"i":137,"t":1770595200000,"net":-17811000,"gross":46976000,"buy":14582500,"sell":32393500,"cum":-58621900},{"i":138,"t":1771200000000,"net":11309500,"gross":18285500,"buy":14797500,"sell":3488000,"cum":-47312400},{"i":139,"t":1771804800000,"net":4922819,"gross":8869819,"buy":6896319,"sell":1973500,"cum":-42389581},{"i":140,"t":1772409600000,"net":6021291,"gross":8480291,"buy":7250791,"sell":1229500,"cum":-36368290},{"i":141,"t":1773014400000,"net":-26500,"gross":4926500,"buy":2450000,"sell":2476500,"cum":-36394790},{"i":142,"t":1773619200000,"net":-1591000,"gross":6867000,"buy":2638000,"sell":4229000,"cum":-37985790},{"i":143,"t":1774224000000,"net":2119000,"gross":15466000,"buy":8792500,"sell":6673500,"cum":-35866790},{"i":144,"t":1774828800000,"net":4650000,"gross":13164000,"buy":8907000,"sell":4257000,"cum":-31216790},{"i":145,"t":1775433600000,"net":4322500,"gross":11062500,"buy":7692500,"sell":3370000,"cum":-26894290},{"i":146,"t":1776038400000,"net":3779500,"gross":13029500,"buy":8404500,"sell":4625000,"cum":-23114790},{"i":147,"t":1776643200000,"net":943500,"gross":8097500,"buy":4520500,"sell":3577000,"cum":-22171290},{"i":148,"t":1777248000000,"net":-3928000,"gross":10264000,"buy":3168000,"sell":7096000,"cum":-26099290},{"i":149,"t":1777852800000,"net":-7796500,"gross":22674500,"buy":7439000,"sell":15235500,"cum":-33895790},{"i":150,"t":1778457600000,"net":-9293566,"gross":21130208,"buy":5918321,"sell":15211887,"cum":-43189356},{"i":151,"t":1779062400000,"net":28778000,"gross":34340000,"buy":31559000,"sell":2781000,"cum":-14411356},{"i":152,"t":1779667200000,"net":1767500,"gross":19012500,"buy":10390000,"sell":8622500,"cum":-12643856},{"i":153,"t":1780272000000,"net":-757500,"gross":8802500,"buy":4022500,"sell":4780000,"cum":-13401356},{"i":154,"t":1780876800000,"net":2277500,"gross":5732500,"buy":4005000,"sell":1727500,"cum":-11123856},{"i":155,"t":1781481600000,"net":761277,"gross":5599723,"buy":3180500,"sell":2419223,"cum":-10362579},{"i":156,"t":1782086400000,"net":-13234500,"gross":26718500,"buy":6742000,"sell":19976500,"cum":-23597079},{"i":157,"t":1782691200000,"net":477000,"gross":4035000,"buy":2256000,"sell":1779000,"cum":-23120079},{"i":158,"t":1783296000000,"net":2546000,"gross":4690000,"buy":3618000,"sell":1072000,"cum":-20574079},{"i":159,"t":1783900800000,"net":93500,"gross":6462500,"buy":3278000,"sell":3184500,"cum":-20480579},{"i":160,"t":1784505600000,"net":7113000,"gross":13755000,"buy":10434000,"sell":3321000,"cum":-13367579},{"i":161,"t":1785110400000,"net":-1029500,"gross":12025500,"buy":5498000,"sell":6527500,"cum":-14397079},{"i":162,"t":1785715200000,"net":2912500,"gross":9159500,"buy":6036000,"sell":3123500,"cum":-11484579},{"i":163,"t":1786320000000,"net":-49585500,"gross":61600500,"buy":6007500,"sell":55593000,"cum":-61070079},{"i":164,"t":1786924800000,"net":1582000,"gross":9446000,"buy":5514000,"sell":3932000,"cum":-59488079},{"i":165,"t":1787529600000,"net":-889500,"gross":11438500,"buy":5274500,"sell":6164000,"cum":-60377579},{"i":166,"t":1788134400000,"net":-456000,"gross":8043000,"buy":3793500,"sell":4249500,"cum":-60833579},{"i":167,"t":1788739200000,"net":1060000,"gross":4447000,"buy":2753500,"sell":1693500,"cum":-59773579},{"i":168,"t":1789344000000,"net":-528000,"gross":4368000,"buy":1920000,"sell":2448000,"cum":-60301579},{"i":169,"t":1789948800000,"net":-1390500,"gross":5974500,"buy":2292000,"sell":3682500,"cum":-61692079},{"i":170,"t":1790553600000,"net":-740711,"gross":5052711,"buy":2156000,"sell":2896711,"cum":-62432790},{"i":171,"t":1791158400000,"net":19573500,"gross":25760500,"buy":22667000,"sell":3093500,"cum":-42859290},{"i":172,"t":1791763200000,"net":-14473000,"gross":20128000,"buy":2827500,"sell":17300500,"cum":-57332290},{"i":173,"t":1792368000000,"net":-28345,"gross":2903345,"buy":1437500,"sell":1465845,"cum":-57360635},{"i":174,"t":1792972800000,"net":-567500,"gross":711500,"buy":72000,"sell":639500,"cum":-57928135},{"i":175,"t":1793577600000,"net":-442000,"gross":1400000,"buy":479000,"sell":921000,"cum":-58370135},{"i":176,"t":1794182400000,"net":542000,"gross":2855000,"buy":1698500,"sell":1156500,"cum":-57828135},{"i":177,"t":1794787200000,"net":-417500,"gross":1248500,"buy":415500,"sell":833000,"cum":-58245635},{"i":178,"t":1795392000000,"net":542000,"gross":574000,"buy":558000,"sell":16000,"cum":-57703635},{"i":179,"t":1795996800000,"net":24500,"gross":40500,"buy":32500,"sell":8000,"cum":-57679135},{"i":180,"t":1796601600000,"net":-8000,"gross":40000,"buy":16000,"sell":24000,"cum":-57687135}],"N":181,"minCum":-166281522,"maxCum":14209500,"maxAbs":71546500,"maxGross":116916500,"trades":[{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":175000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":375000},{"buy":false,"amt":175000},{"buy":false,"amt":175000},{"buy":true,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":32500},{"buy":true,"amt":75000},{"buy":true,"amt":375000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":375000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":true,"amt":32500},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":375000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":175000},{"buy":false,"amt":32500},{"buy":false,"amt":75000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":3000000},{"buy":false,"amt":8000},{"buy":false,"amt":175000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":175000},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":375000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":375000},{"buy":true,"amt":32500},{"buy":true,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":750000},{"buy":true,"amt":8000},{"buy":true,"amt":175000},{"buy":true,"amt":32500},{"buy":true,"amt":375000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":375000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":375000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":true,"amt":175000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":32500},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":32500},{"buy":false,"amt":75000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":75000},{"buy":false,"amt":32500},{"buy":false,"amt":32500},{"buy":false,"amt":75000},{"buy":true,"amt":32500},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":75000},{"buy":false,"amt":175000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":175000},{"buy":false,"amt":32500},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":false,"amt":75000},{"buy":true,"amt":175000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":750000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":750000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":375000},{"buy":false,"amt":175000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":175000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":375000},{"buy":true,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":32500},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":375000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":32500},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":true,"amt":32500},{"buy":true,"amt":175000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":true,"amt":175000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":true,"amt":8000},{"buy":true,"amt":1000000},{"buy":true,"amt":750000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":32500},{"buy":true,"amt":75000},{"buy":false,"amt":32500},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":175000},{"buy":false,"amt":32500},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":375000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":true,"amt":175000},{"buy":false,"amt":375000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":175000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":375000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":375000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":75000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":1000000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":175000},{"buy":true,"amt":32500},{"buy":true,"amt":375000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":750000},{"buy":false,"amt":8000},{"buy":false,"amt":375000},{"buy":true,"amt":175000},{"buy":true,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":75000},{"buy":false,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":8000},{"buy":false,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":375000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":75000},{"buy":true,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000},{"buy":true,"amt":32500},{"buy":true,"amt":375000},{"buy":true,"amt":32500},{"buy":false,"amt":8000},{"buy":false,"amt":8000},{"buy":true,"amt":8000}]} || (function(){
+  const rng=mulberry32(0x5EED), randn=randnFrom(rng);
+  const start=Date.UTC(2014,0,6), wk=7*864e5, N=358, weeks=[];
+  let cum=258000, maxAbs=0;
+  for(let i=0;i<N;i++){
+    let net=randn()*520000+130000;
+    if(i===72) net+=22000000; if(i===84) net+=15000000;
+    if(i>=320&&i<=324) net-=(8000000+rng()*1000000);
+    cum+=net; if(Math.abs(net)>maxAbs)maxAbs=Math.abs(net);
+    weeks.push({i,t:start+i*wk,net,cum});
+  }
+  const cums=weeks.map(w=>w.cum);
+  const trades=[]; const tr=mulberry32(0xBA12);
+  for(let i=0;i<900;i++){ const buy=tr()>0.46; const amt=Math.exp(9+tr()*7); trades.push({buy,amt}); }
+  return {meta:{publicVolumeTotal:2273000000},weeks,N,minCum:Math.min(...cums),maxCum:Math.max(...cums),maxAbs,trades};
+})();
+function prepareCapitalData(raw){
+  const weeks=(raw.weeks||[]).map((w,i)=>({...w,i:w.i??i}));
+  const N=weeks.length||1;
+  const trades=(raw.trades||[]).map(t=>({...t,amt:+t.amt||0}));
+  const totalTarget=(raw.meta&&(raw.meta.totalGross||raw.meta.publicVolumeTotal))||2273000000;
+  let maxGross=0,totalGross=0;
+  if(!weeks.some(w=>Number.isFinite(w.gross)&&w.gross>0)){
+    const buckets=Array.from({length:N},()=>({gross:0,buy:0,sell:0}));
+    for(let i=0;i<trades.length;i++){
+      const t=trades[i], b=buckets[Math.floor(i/trades.length*N)]||buckets[N-1];
+      b.gross+=t.amt; if(t.buy)b.buy+=t.amt; else b.sell+=t.amt;
+    }
+    let sampled=buckets.reduce((s,b)=>s+b.gross,0);
+    if(sampled<=0){sampled=weeks.reduce((s,w)=>s+Math.abs(w.net||0),0)||1;weeks.forEach((w,i)=>{buckets[i].gross=Math.abs(w.net||0);});}
+    const scale=totalTarget/sampled;
+    weeks.forEach((w,i)=>{const b=buckets[i]||{gross:0,buy:0,sell:0};w.gross=b.gross*scale;w.buy=b.buy*scale;w.sell=b.sell*scale;});
+  }
+  weeks.forEach(w=>{w.gross=+w.gross||0;maxGross=Math.max(maxGross,w.gross);totalGross+=w.gross;});
+  let runG=0; weeks.forEach(w=>{runG+=w.gross; w.cumGross=runG;});
+  const cumScale=runG>0?(totalTarget/runG):1;
+  weeks.forEach(w=>{w.cumGross*=cumScale;});
+  const cums=weeks.map(w=>w.cum||0);
+  return {...raw,weeks,N,minCum:Math.min(0,...cums),maxCum:Math.max(0,...cums),maxGross:maxGross||1,totalGross:totalTarget||totalGross,maxCumGross:totalTarget,trades};
+}
+const DATA = prepareCapitalData(RAW_DATA);
+
+const BULL=(function(){
+  const P=[];
+  const push=(x,y,z,b)=>{ if(isFinite(x)&&isFinite(y)&&isFinite(z)) P.push([x,y,z,b]); };
+  function ell(cx,cy,cz,rx,ry,rz,rings,b,sf){
+    for(let r=0;r<rings;r++){const v=-1+2*(r+0.5)/rings;const y=cy+ry*v;const sc=Math.sqrt(Math.max(0,1-v*v));if(sc<0.02)continue;
+      const n=Math.max(6,Math.round(2*Math.PI*Math.max(rx,rz)*sc*7));
+      for(let k=0;k<n;k++){const u=2*Math.PI*(k+0.5)/n;let x=cx+rx*sc*Math.cos(u);const z=cz+rz*sc*Math.sin(u);
+        if(sf&&Math.cos(u)>0)x=cx+rx*sc*Math.cos(u)*sf; push(x,y,z,b);}}}
+  function limb(ax,ay,az,bx,by,bz,r0,r1,rings,b){
+    for(let r=0;r<rings;r++){const t=(r+0.5)/rings;const x=ax+(bx-ax)*t,y=ay+(by-ay)*t,z=az+(bz-az)*t;const rr=r0+(r1-r0)*t;
+      const n=Math.max(5,Math.round(2*Math.PI*rr*7));
+      for(let k=0;k<n;k++){const u=2*Math.PI*(k+0.5)/n;push(x+rr*Math.cos(u),y,z+rr*Math.sin(u),b);}}}
+  function tube(p0,p1,p2,r0,r1,steps,b){
+    for(let s=0;s<steps;s++){const t=(s+0.5)/steps,it=1-t;
+      const x=it*it*p0[0]+2*it*t*p1[0]+t*t*p2[0],y=it*it*p0[1]+2*it*t*p1[1]+t*t*p2[1],z=it*it*p0[2]+2*it*t*p1[2]+t*t*p2[2];
+      const rr=r0+(r1-r0)*t;const n=Math.max(4,Math.round(2*Math.PI*rr*7));
+      for(let k=0;k<n;k++){const u=2*Math.PI*(k+0.5)/n;push(x+rr*Math.cos(u),y+rr*Math.sin(u)*0.6,z+rr*Math.sin(u),b);}}}
+  ell(0,0.10,0,1.95,1.12,0.92,40,0.95);
+  ell(0.75,0.70,0,0.95,0.72,0.82,22,1.0);
+  ell(-1.15,0.30,0,0.95,0.85,0.78,22,0.9);
+  limb(1.35,0.55,0,1.95,-0.15,0,0.62,0.5,14,1.0);
+  ell(2.18,-0.20,0,0.6,0.52,0.48,16,1.0,0.7);
+  ell(2.62,-0.42,0,0.34,0.30,0.30,10,0.95,0.8);
+  tube([2.05,0.18,0.42],[2.55,0.55,0.70],[2.95,0.95,0.55],0.10,0.02,10,1.0);
+  tube([2.05,0.18,-0.42],[2.55,0.55,-0.70],[2.95,0.95,-0.55],0.10,0.02,10,1.0);
+  ell(1.95,0.25,0.55,0.12,0.18,0.10,5,0.8); ell(1.95,0.25,-0.55,0.12,0.18,0.10,5,0.8);
+  limb(0.95,-0.85,0.40,0.70,-2.05,0.46,0.26,0.16,16,0.85);
+  limb(0.95,-0.85,-0.40,0.70,-2.05,-0.46,0.26,0.16,16,0.85);
+  limb(-1.05,-0.80,0.42,-1.45,-2.05,0.46,0.30,0.17,16,0.85);
+  limb(-1.05,-0.80,-0.42,-1.45,-2.05,-0.46,0.30,0.17,16,0.85);
+  tube([-1.9,0.55,0.05],[-2.45,0.35,0.15],[-2.25,-0.7,0.05],0.09,0.02,12,0.8);
+  return P;
+})();
+
+function resize(){
+  const r=cv.parentElement.getBoundingClientRect();
+  W=Math.max(320,r.width); H=Math.max(360,r.height);
+  DPR=Math.min(2,window.devicePixelRatio||1,Math.sqrt(4000000/(W*H)));
+  cv.width=W*DPR; cv.height=H*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+
+const MONO='ui-monospace, Menlo, Consolas, monospace';
+const z2=n=>String(n).padStart(2,'0');
+const z3=n=>String(n).padStart(3,'0');
+function monthLabel(ms){const d=new Date(ms);return d.getUTCFullYear()+'.'+z2(d.getUTCMonth()+1);}
+function money(v){const n=Math.round(v);return (n<0?'-$':'$')+Math.abs(n).toLocaleString('en-US');}
+const NBUCK=8, PEAK=0.36;
+
+function dotGrid(){
+  ctx.fillStyle='rgba(255,255,255,0.05)'; const g=46;
+  for(let y=g*0.5;y<H;y+=g) for(let x=g*0.5;x<W;x+=g) ctx.fillRect(x,y,1,1);
+}
+
+function drawBull(t){
+  const theta=t*0.175;
+  const pitch=0.10*Math.sin(t*0.22);
+  const cp=Math.cos(pitch),sp=Math.sin(pitch),ct=Math.cos(theta),st=Math.sin(theta);
+  const cx=W*0.5, cy=H*0.47, scale=H*0.50, cam=6.2;
+  const bandY=((t*0.10)%1)*H, bw=H*0.16;
+  const buckets=Array.from({length:NBUCK},()=>[]);
+  for(let i=0;i<BULL.length;i++){
+    const p=BULL[i]; let x=p[0],y=p[1],z=p[2];
+    let x1=x*ct - z*st, z1=x*st + z*ct;
+    let y2=y*cp - z1*sp, z2v=y*sp + z1*cp;
+    const d=cam - z2v; if(d<=0.2) continue;
+    const s=cam/d;
+    const sx=cx + x1*s*scale, sy=cy - y2*s*scale;
+    if(sx<-4||sx>W+4||sy<-4||sy>H+4) continue;
+    const depth=(z2v+2.4)/4.8;
+    const scan=Math.max(0,1-Math.abs(sy-bandY)/bw)*0.50;
+    let a=(p[3]*(0.46+0.54*depth)+scan)*PEAK;
+    if(a<=0.012) continue; if(a>PEAK)a=PEAK;
+    let bi=Math.floor(a/PEAK*NBUCK); if(bi>=NBUCK)bi=NBUCK-1;
+    buckets[bi].push(sx,sy);
+  }
+  for(let b=0;b<NBUCK;b++){
+    const pts=buckets[b]; if(!pts.length) continue;
+    const a=((b+0.5)/NBUCK)*PEAK;
+    ctx.fillStyle='rgba(255,255,255,'+a.toFixed(3)+')';
+    const sz=b>=NBUCK-2?1.7:1.1;
+    for(let k=0;k<pts.length;k+=2) ctx.fillRect(pts[k],pts[k+1],sz,sz);
+  }
+}
+
+function sineSweep(t){
+  ctx.strokeStyle='rgba(255,255,255,0.07)'; ctx.lineWidth=1; ctx.beginPath();
+  const yc=H*0.46, amp=H*0.30;
+  for(let x=0;x<=W;x+=4){const y=yc+Math.sin(x*0.012 + t*0.7)*amp*0.5;x===0?ctx.moveTo(x,y):ctx.lineTo(x,y);}
+  ctx.stroke();
+}
+
+function chrome(){
+  ctx.fillStyle='rgba(255,255,255,0.22)';
+  for(let i=0;i<12;i++){const x=W-18-i*7; ctx.fillRect(x,18,2,(i%4===0)?9:5);}
+  ctx.fillStyle='rgba(255,255,255,0.16)'; ctx.font='9px '+MONO; ctx.textAlign='right';
+  ctx.fillText('SCAN '+z3(12),W-16,40);
+  const lx=14, ly=H*0.30, lh=H*0.40;
+  ctx.strokeStyle='rgba(255,255,255,0.20)'; ctx.lineWidth=1;
+  ctx.beginPath(); ctx.moveTo(lx+6,ly); ctx.lineTo(lx,ly); ctx.lineTo(lx,ly+lh); ctx.lineTo(lx+6,ly+lh); ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,0.28)'; ctx.font='9px '+MONO; ctx.textAlign='left';
+  ctx.fillText('H',lx+9,ly+4); ctx.fillText('M',lx+9,ly+lh*0.5+4); ctx.fillText('L',lx+9,ly+lh+2);
+  ctx.strokeStyle='rgba(255,255,255,0.14)'; ctx.beginPath();
+  for(let y=ly;y<=ly+lh;y+=3){const w=4+8*Math.abs(Math.sin(y*0.13));ctx.moveTo(lx+22,y);ctx.lineTo(lx+22+w,y);} ctx.stroke();
+}
+
+function chart(t){
+  const wks=DATA.weeks, N=DATA.N;
+  const yTop=H*0.20, yBot=H*0.66;
+  const X=i=>(i/Math.max(1,N-1))*W;
+
+  const gMax=Math.max(1,DATA.maxCumGross||0);
+  const Yg=v=>yBot-(v/gMax)*(yBot-yTop);
+  const nMax=Math.max(0,DATA.maxCum||0), nMin=Math.min(0,DATA.minCum||0);
+  const nSpan=Math.max(1,nMax-nMin);
+  const ghostTop=H*0.52, ghostBot=H*0.66;
+  const Yn=v=>ghostBot-(v-nMin)/nSpan*(ghostBot-ghostTop);
+
+  const period=27, p=((t%period)/period), spanI=Math.max(1,N-1);
+  const playF=p*spanI;
+  const playI=Math.min(N-1,Math.floor(playF));
+  const nextI=Math.min(N-1,playI+1);
+  const frac=nextI===playI?0:playF-playI;
+  const lerp=(k)=>(wks[playI][k]||0)+(((wks[nextI][k]||0)-(wks[playI][k]||0)))*frac;
+  const playCum=lerp('cum');
+  const playCumG=lerp('cumGross');
+  const playGross=lerp('gross');
+  const playNet=lerp('net');
+  const playT=wks[playI].t+(wks[nextI].t-wks[playI].t)*frac;
+
+  // net cumulative — faint ghost snaking underneath
+  ctx.strokeStyle='rgba(255,255,255,0.09)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let i=0;i<N;i++){const x=X(i),y=Yn(wks[i].cum||0);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);} ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,0.20)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let i=0;i<=playI;i++){const x=X(i),y=Yn(wks[i].cum||0);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);}
+  if(nextI>playI){ctx.lineTo(X(playF),Yn(playCum));} ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,0.30)'; ctx.font='9px '+MONO; ctx.textAlign='left';
+  ctx.fillText('NET CUMULATIVE FLOW',16,ghostBot+12);
+
+  // milestone markers on the total-flow scale
+  const MS=[5e8,1e9,1.5e9,2e9];
+  const fmtMs=v=>v>=1e9?('$'+(v%1e9===0?(v/1e9).toFixed(0):(v/1e9).toFixed(1))+'B'):('$'+Math.round(v/1e6)+'M');
+  ctx.textAlign='right';
+  for(let k=0;k<MS.length;k++){
+    const m=MS[k]; if(m>gMax) continue; const y=Yg(m);
+    const reached=playCumG>=m;
+    const near=Math.abs(playCumG-m)<gMax*0.018;
+    const pulse=near?(0.55+0.45*Math.abs(Math.sin(t*6))):0;
+    let a=(reached?0.26:0.10)+pulse; if(a>0.9)a=0.9;
+    ctx.strokeStyle='rgba(255,255,255,'+a.toFixed(3)+')'; ctx.lineWidth=1;
+    ctx.beginPath();
+    for(let x=0;x<W;x+=10){ctx.moveTo(x,y);ctx.lineTo(x+5,y);} ctx.stroke();
+    ctx.fillStyle='rgba(255,255,255,'+Math.min(0.95,(reached?0.55:0.30)+pulse).toFixed(3)+')';
+    ctx.font=(near?'11px ':'9px ')+MONO;
+    ctx.fillText(fmtMs(m),W-14,y-4);
+  }
+
+  // total flow — faint full preview + bold climbing hero
+  ctx.textAlign='left';
+  ctx.strokeStyle='rgba(255,255,255,0.22)'; ctx.lineWidth=1; ctx.beginPath();
+  for(let i=0;i<N;i++){const x=X(i),y=Yg(wks[i].cumGross||0);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);} ctx.stroke();
+  ctx.strokeStyle='rgba(255,255,255,1.0)'; ctx.lineWidth=2.4; ctx.beginPath();
+  for(let i=0;i<=playI;i++){const x=X(i),y=Yg(wks[i].cumGross||0);i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);}
+  if(nextI>playI){ctx.lineTo(X(playF),Yg(playCumG));} ctx.stroke();
+
+  const px=X(playF), py=Yg(playCumG);
+  ctx.strokeStyle='rgba(255,255,255,0.55)'; ctx.lineWidth=1; ctx.beginPath();
+  ctx.moveTo(px,yTop-6); ctx.lineTo(px,H*0.70); ctx.stroke();
+  ctx.fillStyle='rgba(255,255,255,0.18)'; ctx.fillRect(px-5,py-5,10,10);
+  ctx.fillStyle='#fff'; ctx.fillRect(px-2.5,py-2.5,5,5);
+
+  // big ticking counter following the climb
+  const lab=monthLabel(playT);
+  const onRight=px>W*0.62; const ox=onRight?px-12:px+12; const ta=onRight?'right':'left';
+  let cy=py-18; if(cy<H*0.16)cy=H*0.16; if(cy>H*0.58)cy=H*0.58;
+  ctx.textAlign=ta;
+  ctx.fillStyle='rgba(255,255,255,0.50)'; ctx.font='9px '+MONO;
+  ctx.fillText('TOTAL DISCLOSED FLOW · '+lab,ox,cy-26);
+  ctx.fillStyle='rgba(255,255,255,1.0)'; ctx.font='600 26px '+MONO;
+  ctx.fillText(money(playCumG),ox,cy);
+
+  // weekly gross-volume bars (kept)
+  const base=H*0.80, hmax=H*0.072, bw=Math.max(1,W/N*0.70);
+  for(let i=0;i<N;i++){
+    const w=wks[i], pct=Math.sqrt(Math.max(0,(w.gross||0)/(DATA.maxGross||1)));
+    const h=pct*hmax, x=X(i), played=i<=playI;
+    const flick=0.88+0.12*Math.sin(t*7+i*0.73);
+    ctx.fillStyle='rgba(255,255,255,'+((played?0.38+pct*0.34:0.12+pct*0.12)*flick).toFixed(3)+')';
+    ctx.fillRect(x,base-h,bw,h);
+    if((w.gross||0)>(DATA.maxGross||1)*0.72){
+      ctx.fillStyle='rgba(255,255,255,'+(played?0.72:0.24).toFixed(3)+')';
+      ctx.fillRect(x,base-h-4,bw,2);
+    }
+  }
+  ctx.strokeStyle='rgba(255,255,255,0.14)'; ctx.beginPath(); ctx.moveTo(0,base); ctx.lineTo(W,base); ctx.stroke();
+  ctx.textAlign='left'; ctx.fillStyle='rgba(255,255,255,0.34)'; ctx.font='9px '+MONO;
+  ctx.fillText('WEEKLY GROSS DISCLOSED VOLUME',16,base-hmax-8);
+
+  // buy/sell ticker (kept)
+  const by0=H*0.90, bh=H*0.065, tr=DATA.trades, scroll=(t*22)%(W+200);
+  for(let i=0;i<tr.length;i++){
+    const x=((i*9 - scroll)%(W+200)+ (W+200))%(W+200) - 100;
+    if(x<-4||x>W+4) continue;
+    const a=tr[i].buy?0.85:0.30; const hh=bh*(0.35+0.65*Math.min(1,(Math.log(Math.max(1,tr[i].amt))-9)/7));
+    ctx.fillStyle='rgba(255,255,255,'+a+')'; ctx.fillRect(x,by0+bh-hh,2,hh);
+  }
+  return {playI,lab,playGross,playNet,playCum,playCumG};
+}
+
+function hud(info){
+  ctx.textAlign='left';
+  ctx.fillStyle='rgba(255,255,255,0.92)'; ctx.font='12px '+MONO;
+  ctx.fillText('CT · CAPITAL FLOW',16,28);
+  ctx.fillStyle='rgba(255,255,255,0.45)'; ctx.font='9px '+MONO;
+  ctx.fillText('SCENE 01 / TOTAL FLOW \u00b7 BUYS + SELLS',16,42);
+  ctx.fillStyle='rgba(255,255,255,0.30)';
+  const src=DATA.meta?('REAL — CAPITOL TRADES · '+DATA.meta.from+'–'+DATA.meta.to):'SYNTHETIC — STOCK ACT DISCLOSURE MODEL';
+  ctx.fillText(src,16,54);
+  ctx.textAlign='right';
+  ctx.fillStyle='rgba(255,255,255,0.96)'; ctx.font='28px '+MONO;
+  ctx.fillText('$2.27B',W-16,34);
+  ctx.fillStyle='rgba(255,255,255,0.46)'; ctx.font='9px '+MONO;
+  ctx.fillText('DISCLOSED TRADING VOLUME',W-16,50);
+  ctx.fillText(((DATA.meta&&DATA.meta.buySellCount)||0).toLocaleString('en-US')+' BUY/SELL DISCLOSURES',W-16,64);
+  ctx.textAlign='left'; ctx.fillStyle='rgba(255,255,255,0.55)'; ctx.font='9px '+MONO;
+  ctx.fillText('WK '+z3(info.playI)+'/'+z3(DATA.N-1)+'   '+info.lab,16,H-14);
+}
+
+let t0=null;
+function frame(ts){
+  if(t0===null)t0=ts; const t=(ts-t0)/1000;
+  ctx.fillStyle='#000'; ctx.fillRect(0,0,W,H);
+  dotGrid();
+  drawBull(t);
+  sineSweep(t);
+  chrome();
+  const info=chart(t);
+  hud(info);
+  requestAnimationFrame(frame);
+}
+resize();
+window.addEventListener('resize',resize);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

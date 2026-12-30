@@ -138,6 +138,17 @@ SCENES = [
         "metric": "Member rows x trailing 90-day excess return",
         "note": "Return signals are calculated for visualization and should not be interpreted as investment advice.",
     },
+    {
+        "id": "scene06",
+        "order": "06",
+        "position": "06",
+        "slug": "one-second",
+        "title": "One Second",
+        "description": "A black-and-white visualization of congressional trades. See how many purchases and sales Capitol Trades published in a single second.",
+        "dek": "Read from left to right. Buys rise above the line and sales fall below it. The taller the mark, the longer the wait until publication.",
+        "metric": "Trade dates and publication time",
+        "note": "The clock shows the publication timestamp recorded by Capitol Trades. Execution times and official filing times may differ. Press Space to pause or resume. Click a date band to inspect it. Use up and down to step through dates and left and right to change groups.",
+    },
 ]
 
 
@@ -189,6 +200,7 @@ def load_data() -> dict[str, Any]:
         "scene01": read_js_object(bundle, "CAPITOL_TRADES_SCENE01"),
         "scene04": read_js_object(bundle, "CAPITOL_TRADES_SCENE04"),
         "scene05": read_js_object(bundle, "CAPITOL_TRADES_SCENE05"),
+        "scene06": read_js_object(bundle, "CAPITOL_TRADES_SCENE06"),
     }
 
 
@@ -314,6 +326,9 @@ def build_metrics(data: dict[str, Any]) -> dict[str, Any]:
     event_count = meta05.get("eventCount") or len(scene05.get("events", []))
     timing_trade_count = meta05.get("tradeCount") or len(scene05.get("trades", []))
     return {
+        "publication_batches": data["scene06"]["batches"],
+        "publication_eligible": data["scene06"]["eligible"],
+        "publication_records": sum(len(ids) for batch in data["scene06"]["batches"] for _, ids in batch["days"]),
         "source_from": meta01.get("from"),
         "source_to": meta01.get("to"),
         "source": meta01.get("source", "Capitol Trades"),
@@ -389,13 +404,25 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
 .section-nav a { padding:9px 13px; border:1px solid var(--line); border-radius:999px; color:rgba(255,255,255,.76); font-size:11px; letter-spacing:.08em; text-decoration:none; text-transform:uppercase; }
 .section-nav a:hover { color:#000; background:#fff; }
 .footer { padding:28px clamp(18px,6vw,96px); color:rgba(255,255,255,.36); font-size:11px; }
-@media (max-width:720px) {
-  :root { --menu-h:148px; }
-  .topbar { grid-template-columns:1fr; align-content:center; gap:12px; padding:14px 16px; }
-  .scene-menu { width:100%; flex-wrap:wrap; }
-  .scene-menu-link { flex:1 1 calc(50% - 6px); padding:0 10px; font-size:10px; }
-  .table { font-size:12px; }
+@media (max-width: 1560px) {
+  .scene-menu-link { padding:0 9px; font-size:10px; letter-spacing:.03em; }
 }
+@media (max-width: 1350px) {
+  :root { --menu-h:94px; }
+  .scene-menu { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .scene-menu-link { min-height:32px; }
+}
+@media (max-width: 930px) {
+  :root { --menu-h:142px; }
+  .topbar { grid-template-columns:1fr; align-content:center; gap:10px; padding:8px 14px; }
+  .nav { gap:3px 10px; letter-spacing:.04em; }
+}
+@media (max-width: 530px) {
+  :root { --menu-h:190px; }
+  .scene-menu { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .scene-menu-link { padding:0 2px; letter-spacing:0; }
+}
+@media (max-width:720px) { .table { font-size:12px; } }
 """.strip()
 
 
@@ -421,7 +448,7 @@ def site_header(active_scene: str | None = None) -> str:
       <a href="/methodology">Methodology &amp; Data</a>
       <a href="/updates/latest">Latest</a>
       <a href="/faq">FAQ</a>
-      <a href="/screensavers">Screensavers</a>
+      <a href="/">Screensavers</a>
     </nav>
   </div>
   <nav class="scene-menu" aria-label="Scenes">
@@ -579,6 +606,13 @@ def methodology_page(metrics: dict[str, Any]) -> str:
       <tr><td>Net cumulative flow</td><td>Buys are positive and sells are negative.</td><td>Directional visualization only.</td></tr>
     </tbody></table>
     <p class="note">{esc(metrics.get("value_basis") or "Gross volume sums buys and sells; net flow uses buys positive and sells negative.")}</p>
+  </section>
+  <section class="band">
+    <h2>One Second</h2>
+    <p>We group distinct purchases and sales by the UTC second in the Capitol Trades <code>pubDate</code> field. The {len(metrics["publication_batches"])} largest groups play in descending order of record count. We exclude records with missing dates or trade dates after publication.</p>
+    <p>Each vertical mark represents one trade. Read left to right by trade date. Buys extend up and sales extend down. The length measures calendar days from the trade date to the UTC publication date. Within a date we sort by issuer and transaction ID. The rhythm is a playback convention because execution times are unavailable.</p>
+    <p>The close-up counts the two sides on the date with the largest absolute difference between purchases and sales. It uses equal-length marks to show individual records. The next pass counts the trades on the two busiest dates as a share of the group. Ties go to the earlier date. The last grid shows one dot per eligible record, lighting up one publication group at a time.</p>
+    <p>A shared timestamp describes how records appear in the Capitol Trades feed. Trades can span many dates, household accounts and filings. The feed timestamp alone cannot tell us when orders were executed or when a member filed.</p>
   </section>
   <section class="band">
     <h2>Timing and sector heuristics</h2>
@@ -913,6 +947,9 @@ def committee_risk_page(metrics: dict[str, Any]) -> str:
 
 
 def latest_update_page(metrics: dict[str, Any]) -> str:
+    first = metrics["publication_batches"][0]
+    trades = sum(len(ids) for _, ids in first["days"])
+    published = first["published"].replace("T", " ").replace("Z", " UTC")
     ticker_rows = "\n".join(
         f"<tr><td>{esc(name)}</td><td>{number(count)}</td><td>{money(total)}</td></tr>"
         for name, count, total in metrics["top_tickers"][:5]
@@ -942,7 +979,7 @@ def latest_update_page(metrics: dict[str, Any]) -> str:
   <section class="hero">
     <p class="eyebrow">Weekly report - {TODAY_ISO}</p>
     <h1>{money(metrics["total_volume"])} in total disclosed trading volume.</h1>
-    <p class="dek">The current machine bundle reads {number(metrics["disclosure_count"])} public disclosures from {esc(metrics["source_from"])} to {esc(metrics["source_to"])} and renders them across five interactive data scenes.</p>
+    <p class="dek">The current machine bundle reads {number(metrics["disclosure_count"])} public disclosures from {esc(metrics["source_from"])} to {esc(metrics["source_to"])} and renders them across six interactive data scenes.</p>
   </section>
   <section class="band">
     <h2>This week at a glance</h2>
@@ -962,6 +999,7 @@ def latest_update_page(metrics: dict[str, Any]) -> str:
       <tr><td>Disclosure coverage</td><td>{number(metrics["disclosure_count"])} public disclosures across {esc(metrics["source_from"])} to {esc(metrics["source_to"])}.</td></tr>
       <tr><td>Returns coverage</td><td>{number(metrics["returns_count"])} rows; trade dates {esc(metrics["returns_from"])} to {esc(metrics["returns_to"])}. This price study is refreshed separately.</td></tr>
       <tr><td>Policy Proximity coverage</td><td>{number(metrics["event_count"])} public-law events and {number(metrics["timing_trade_count"])} proximity-linked trades, {esc(metrics["event_from"])} to {esc(metrics["event_to"])}. This law study is refreshed separately.</td></tr>
+      <tr><td>One Second</td><td>The largest batch in the archive contains {trades:,} purchases and sales dated {esc(first["days"][0][0])} to {esc(first["days"][-1][0])}. Capitol Trades records the same publication time for all of them, {esc(published)}.</td></tr>
     </tbody></table>
     <p class="note">The report date records when this page was generated. It does not mean that every dataset or price observation is from that date. Each study has its own coverage window.</p>
   </section>
@@ -976,12 +1014,13 @@ def latest_update_page(metrics: dict[str, Any]) -> str:
   </section>
   <section class="band">
     <h2>Read the scenes</h2>
-    <p>Capital Flow emphasizes total disclosed trading volume as a cumulative climb while net cumulative flow snakes underneath. Exposure Index frames committee-sector overlap as a triage signal. Returns Spectrum compares disclosed trades to trailing market movement. Policy Proximity links public laws and trades through date and sector proximity only.</p>
+    <p>Capital Flow emphasizes total disclosed trading volume as a cumulative climb while net cumulative flow snakes underneath. Exposure Index frames committee-sector overlap as a triage signal. Returns Spectrum compares disclosed trades to trailing market movement. Policy Proximity links public laws and trades through date and sector proximity only. One Second groups trades by publication timestamp.</p>
     <div class="callout">This weekly report is a crawlable editorial layer over the visualization data. It does not accuse any member of wrongdoing and does not claim causation between trades and public-law events.</div>
     <div class="links">
       <a href="/scenes/capital-flow">Capital Flow</a>
       <a href="/scenes/exposure-index">Exposure Index</a>
       <a href="/scenes/returns-spectrum">Returns Spectrum</a>
+      <a href="/scenes/one-second">One Second</a>
       <a href="/scenes/timing-lattice">Policy Proximity</a>
       <a href="/methodology/">Methodology</a>
       <a href="/methodology#data">Data summary</a>
@@ -1010,8 +1049,8 @@ def faq_items(metrics: dict[str, Any]) -> list[tuple[str, str]]:
             "What is Capitol Alpha Machine?",
             "Capitol Alpha Machine is an interactive data-art project that visualizes disclosed "
             "U.S. congressional stock trading. It turns public disclosure records from Capitol "
-            "Trades into five cinematic scenes covering trading volume, member exposure, market "
-            "returns, and timing relative to public-law events. It is research context and data "
+            "Trades into six scenes covering trading volume, member exposure, market "
+            "returns, publication times, and timing relative to public-law events. It is research context and data "
             "art, not investment advice.",
         ),
         (
@@ -1133,6 +1172,14 @@ def scene_page(scene: dict[str, str], metrics: dict[str, Any]) -> str:
         dek = f"A single cumulative line climbs to {money(metrics['total_volume'])} in total disclosed trading volume - every buy and sell added together - while net cumulative flow snakes faintly beneath it, making the sheer scale of congressional trading impossible to miss."
     if scene["slug"] == "exposure-index":
         metric = f"{number(metrics['disclosure_count'])} disclosures in the current data window"
+    download = ""
+    if scene["slug"] == "one-second":
+        download = '<a href="/screensavers/downloads/one-second-mac.zip" download>Download One Second for Mac</a>\n      '
+        first = metrics["publication_batches"][0]
+        count = sum(len(ids) for _, ids in first["days"])
+        dek = (f'{metrics["publication_records"]:,} of {metrics["publication_eligible"]:,} purchases and sales in the archive '
+               f'share just {len(metrics["publication_batches"])} publication timestamps on Capitol Trades. ' + dek)
+        metric = f'{count:,} trades / {len(first["days"])} dates / 1 publication timestamp'
     canonical = url_for(scene_path(scene))
     schema = {
         "@context": "https://schema.org",
@@ -1191,7 +1238,7 @@ def scene_page(scene: dict[str, str], metrics: dict[str, Any]) -> str:
 {site_header(scene["id"])}
 <main>
   <section class="scene-hero" aria-label="Interactive {esc(scene["title"])} visualization">
-    <iframe src="/index.html?scene={esc(scene["id"])}&embed=1" title="{esc(scene["title"])} interactive visualization" loading="eager"></iframe>
+    <iframe src="/machine/?scene={esc(scene["id"])}&embed=1" title="{esc(scene["title"])} interactive visualization" loading="eager"></iframe>
   </section>
   <section class="band">
     <p class="eyebrow">Scene {esc(scene["order"])} - Capitol Alpha Machine</p>
@@ -1203,7 +1250,7 @@ def scene_page(scene: dict[str, str], metrics: dict[str, Any]) -> str:
         {links}
     </nav>
     <div class="links">
-      <a href="/index.html?scene={esc(scene["id"])}">Open in the full interactive machine</a>
+      {download}<a href="/machine/?scene={esc(scene["id"])}">Open in the full interactive machine</a>
       <a href="/methodology/">Methodology</a>
       <a href="/methodology#data">Data summary</a>
     </div>
@@ -1228,7 +1275,7 @@ def sitemap_urls() -> list[tuple[str, str, str]]:
         ("/methodology", "0.9", "monthly"),
         ("/updates/latest", "0.9", "weekly"),
         ("/faq", "0.7", "monthly"),
-        ("/screensavers", "0.8", "weekly"),
+        ("/machine", "0.8", "weekly"),
         *[(scene_path(scene), "0.8", "monthly") for scene in SCENES],
     ]
 
@@ -1257,6 +1304,11 @@ def sitemap_txt() -> str:
 
 def rss_xml(metrics: dict[str, Any]) -> str:
     items = [
+        {
+            "title": "One Second",
+            "link": url_for("/scenes/one-second"),
+            "description": "A study of how purchases and sales across many dates appear together in the Capitol Trades feed.",
+        },
         {
             "title": "Latest Capitol Alpha Machine data update",
             "link": url_for("/updates/latest"),
@@ -1340,9 +1392,9 @@ def index_schema(metrics: dict[str, Any]) -> dict[str, Any]:
             },
             {
                 "@type": "WebApplication",
-                "@id": f"{SITE_URL}/#app",
+                "@id": f"{SITE_URL}/machine#app",
                 "name": "Capitol Alpha Machine",
-                "url": f"{SITE_URL}/",
+                "url": f"{SITE_URL}/machine",
                 "applicationCategory": "DataVisualizationApplication",
                 "operatingSystem": "Any",
                 "browserRequirements": "Requires a modern browser with canvas and iframe support.",
@@ -1385,7 +1437,7 @@ def index_scene_nav() -> str:
     links = "\n  ".join(
         [f'<a href="{scene_path(scene)}">{esc(scene["title"])} congressional trading visualization</a>'
          for scene in SCENES]
-        + ['<a href="/screensavers">Free Mac screensavers of congressional stock trades</a>']
+        + ['<a href="/">Free Mac screensavers of congressional stock trades</a>']
     )
     return f"""<nav class="seo-links" aria-label="Scene pages">
   {links}
@@ -1396,13 +1448,13 @@ def index_noscript(metrics: dict[str, Any]) -> str:
     items = "\n      ".join(
         [f'<li><a href="{scene_path(scene)}">{esc(scene["title"])}</a></li>'
          for scene in SCENES]
-        + ['<li><a href="/screensavers">Free Mac screensavers</a></li>']
+        + ['<li><a href="/">Free Mac screensavers</a></li>']
     )
     return f"""<noscript>
   <section>
     <h2>Capitol Alpha Machine scenes</h2>
     <p>Capitol Alpha Machine is a congressional stock trading tracker built on public Capitol Trades disclosures filed under the STOCK Act. It visualizes how members of Congress, including Nancy Pelosi, trade stocks, covering {money(metrics["total_volume"])} in disclosed trading volume across {number(metrics["disclosure_count"])} disclosures.</p>
-    <p>Explore congressional trading by volume, net flow, committee exposure, trade timing, and trailing returns. Each scene is an interactive data visualization of how Congress trades the market.</p>
+    <p>Explore congressional trading by volume, net flow, committee exposure, trade timing, publication times, and trailing returns. Each scene is an interactive data visualization of how Congress trades the market.</p>
     <ul>
       {items}
     </ul>
@@ -1411,7 +1463,7 @@ def index_noscript(metrics: dict[str, Any]) -> str:
 
 
 def inject_index_metadata(metrics: dict[str, Any]) -> None:
-    path = ROOT / "index.html"
+    path = ROOT / "machine/index.html"
     text = path.read_text(encoding="utf-8")
     head_block = f"""<!-- SEO GENERATED HEAD START -->
 <link rel="alternate" type="application/rss+xml" title="Capitol Alpha Machine updates" href="{SITE_URL}/rss.xml">

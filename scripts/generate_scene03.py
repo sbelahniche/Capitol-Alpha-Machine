@@ -267,7 +267,7 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("prototypes/scene03_exposure_index.html"),
     )
-    parser.add_argument("--index", type=Path, default=Path("index.html"))
+    parser.add_argument("--index", type=Path, default=Path("machine/index.html"))
     parser.add_argument("--member-limit", type=int, default=40)
     return parser.parse_args()
 

@@ -66,13 +66,25 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
 .section-nav a { padding:9px 13px; border:1px solid var(--line); border-radius:999px; color:rgba(255,255,255,.76); font-size:11px; letter-spacing:.08em; text-decoration:none; text-transform:uppercase; }
 .section-nav a:hover { color:#000; background:#fff; }
 .footer { padding:28px clamp(18px,6vw,96px); color:rgba(255,255,255,.36); font-size:11px; }
-@media (max-width:720px) {
-  :root { --menu-h:148px; }
-  .topbar { grid-template-columns:1fr; align-content:center; gap:12px; padding:14px 16px; }
-  .scene-menu { width:100%; flex-wrap:wrap; }
-  .scene-menu-link { flex:1 1 calc(50% - 6px); padding:0 10px; font-size:10px; }
-  .table { font-size:12px; }
-}</style>
+@media (max-width: 1560px) {
+  .scene-menu-link { padding:0 9px; font-size:10px; letter-spacing:.03em; }
+}
+@media (max-width: 1350px) {
+  :root { --menu-h:94px; }
+  .scene-menu { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .scene-menu-link { min-height:32px; }
+}
+@media (max-width: 930px) {
+  :root { --menu-h:142px; }
+  .topbar { grid-template-columns:1fr; align-content:center; gap:10px; padding:8px 14px; }
+  .nav { gap:3px 10px; letter-spacing:.04em; }
+}
+@media (max-width: 530px) {
+  :root { --menu-h:190px; }
+  .scene-menu { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .scene-menu-link { padding:0 2px; letter-spacing:0; }
+}
+@media (max-width:720px) { .table { font-size:12px; } }</style>
 </head>
 <body>
 <header class="topbar">
@@ -82,7 +94,7 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
       <a href="/methodology">Methodology &amp; Data</a>
       <a href="/updates/latest">Latest</a>
       <a href="/faq">FAQ</a>
-      <a href="/screensavers">Screensavers</a>
+      <a href="/">Screensavers</a>
     </nav>
   </div>
   <nav class="scene-menu" aria-label="Scenes">
@@ -91,6 +103,7 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
     <a class="scene-menu-link" href="/scenes/capital-flow">03 · Capital Flow</a>
     <a class="scene-menu-link" href="/scenes/the-ledger">04 · The Ledger</a>
     <a class="scene-menu-link" href="/scenes/returns-spectrum">05 · Returns Spectrum</a>
+    <a class="scene-menu-link" href="/scenes/one-second">06 · One Second</a>
   </nav>
 </header>
 
@@ -98,7 +111,7 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
   <section class="hero">
     <p class="eyebrow">Weekly report - 2026-12-28</p>
     <h1>$2.27B in total disclosed trading volume.</h1>
-    <p class="dek">The current machine bundle reads 34,800 public disclosures from 2023-06-30 to 2026-12-11 and renders them across five interactive data scenes.</p>
+    <p class="dek">The current machine bundle reads 34,800 public disclosures from 2023-06-30 to 2026-12-11 and renders them across six interactive data scenes.</p>
   </section>
   <section class="band">
     <h2>This week at a glance</h2>
@@ -118,6 +131,7 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
       <tr><td>Disclosure coverage</td><td>34,800 public disclosures across 2023-06-30 to 2026-12-11.</td></tr>
       <tr><td>Returns coverage</td><td>5,621 rows; trade dates 2023-07-05 to 2026-08-05. This price study is refreshed separately.</td></tr>
       <tr><td>Policy Proximity coverage</td><td>31 public-law events and 372 proximity-linked trades, 2024-07-09 to 2025-08-19. This law study is refreshed separately.</td></tr>
+      <tr><td>One Second</td><td>The largest batch in the archive contains 964 purchases and sales dated 2026-01-02 to 2026-01-30. Capitol Trades records the same publication time for all of them, 2026-02-10 14:01:09 UTC.</td></tr>
     </tbody></table>
     <p class="note">The report date records when this page was generated. It does not mean that every dataset or price observation is from that date. Each study has its own coverage window.</p>
   </section>
@@ -140,12 +154,13 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
   </section>
   <section class="band">
     <h2>Read the scenes</h2>
-    <p>Capital Flow emphasizes total disclosed trading volume as a cumulative climb while net cumulative flow snakes underneath. Exposure Index frames committee-sector overlap as a triage signal. Returns Spectrum compares disclosed trades to trailing market movement. Policy Proximity links public laws and trades through date and sector proximity only.</p>
+    <p>Capital Flow emphasizes total disclosed trading volume as a cumulative climb while net cumulative flow snakes underneath. Exposure Index frames committee-sector overlap as a triage signal. Returns Spectrum compares disclosed trades to trailing market movement. Policy Proximity links public laws and trades through date and sector proximity only. One Second groups trades by publication timestamp.</p>
     <div class="callout">This weekly report is a crawlable editorial layer over the visualization data. It does not accuse any member of wrongdoing and does not claim causation between trades and public-law events.</div>
     <div class="links">
       <a href="/scenes/capital-flow">Capital Flow</a>
       <a href="/scenes/exposure-index">Exposure Index</a>
       <a href="/scenes/returns-spectrum">Returns Spectrum</a>
+      <a href="/scenes/one-second">One Second</a>
       <a href="/scenes/timing-lattice">Policy Proximity</a>
       <a href="/methodology">Methodology</a>
       <a href="/methodology#data">Data summary</a>

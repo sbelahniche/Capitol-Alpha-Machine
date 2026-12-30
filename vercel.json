@@ -14,6 +14,11 @@
       "permanent": true
     },
     {
+      "source": "/screensavers",
+      "destination": "/",
+      "permanent": true
+    },
+    {
       "source": "/data",
       "destination": "/methodology#data",
       "permanent": true
@@ -71,6 +76,16 @@
     {
       "source": "/timing-lattice.html",
       "destination": "/scenes/timing-lattice",
+      "permanent": true
+    },
+    {
+      "source": "/one-second",
+      "destination": "/scenes/one-second",
+      "permanent": true
+    },
+    {
+      "source": "/one-second.html",
+      "destination": "/scenes/one-second",
       "permanent": true
     }
   ]

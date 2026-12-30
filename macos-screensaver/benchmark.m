@@ -9,9 +9,8 @@
 @end
 @implementation Benchmark
 - (void)webView:(WKWebView *)web didFinishNavigation:(WKNavigation *)navigation {
-    [web evaluateJavaScript:@"window.samples=[];window.times=[];const originalFrame=frame;frame=function(t){const start=performance.now();originalFrame(t);samples.push(performance.now()-start);times.push(t);};" completionHandler:nil];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 12*NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        [web evaluateJavaScript:@"JSON.stringify((()=>{const s=samples.slice(60).sort((a,b)=>a-b),t=times.slice(60),d=t.slice(1).map((v,i)=>v-t[i]).sort((a,b)=>a-b);return {frames:t.length,fps:1000*(t.length-1)/(t.at(-1)-t[0]),submissionMedianMs:s[Math.floor(s.length*.5)],submissionP95Ms:s[Math.floor(s.length*.95)],intervalP95Ms:d[Math.floor(d.length*.95)],canvas:[cv.width,cv.height]};})())" completionHandler:^(id result,NSError *error){
+        [web evaluateJavaScript:@"JSON.stringify((()=>{const {samples,times,errors}=window.__benchmark,cv=document.querySelector('canvas'),s=samples.slice(60).sort((a,b)=>a-b),t=times.slice(60),d=t.slice(1).map((v,i)=>v-t[i]).sort((a,b)=>a-b);return {errors,gpu:!!window.__capitolGPU,frames:t.length,fps:1000*(t.length-1)/(t.at(-1)-t[0]),submissionMedianMs:s[Math.floor(s.length*.5)],submissionP95Ms:s[Math.floor(s.length*.95)],intervalP95Ms:d[Math.floor(d.length*.95)],canvas:[cv.width,cv.height]};})())" completionHandler:^(id result,NSError *error){
             printf("%s\n",[(error ? error.description : result) UTF8String]);
             WKSnapshotConfiguration *config=[WKSnapshotConfiguration new];
             [web takeSnapshotWithConfiguration:config completionHandler:^(NSImage *image,NSError *snapshotError){
@@ -33,6 +32,16 @@ int main(int argc,const char **argv){@autoreleasepool{
     NSRect rect=NSMakeRect(0,0,argc>4?atof(argv[4]):1512,argc>5?atof(argv[5]):982);
     runner.window=[[NSWindow alloc] initWithContentRect:rect styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     WKWebViewConfiguration *configuration=[WKWebViewConfiguration new];configuration.websiteDataStore=WKWebsiteDataStore.nonPersistentDataStore;
+    // Hook the browser clock before the scene starts, including scenes that
+    // keep their animation callback and canvas private.
+    NSString *measure = @"(() => {"
+        "const b=window.__benchmark={samples:[],times:[],errors:[]};"
+        "addEventListener('error',e=>b.errors.push(e.message));"
+        "const raf=requestAnimationFrame.bind(window);"
+        "window.requestAnimationFrame=fn=>raf(t=>{const start=performance.now();"
+        "fn(t);b.samples.push(performance.now()-start);b.times.push(t);});"
+        "})();";
+    [configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:measure injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     runner.web=[[WKWebView alloc] initWithFrame:rect configuration:configuration];runner.web.navigationDelegate=runner;
     runner.window.contentView=runner.web;[runner.window orderFrontRegardless];
     [runner.web loadHTMLString:html baseURL:nil];

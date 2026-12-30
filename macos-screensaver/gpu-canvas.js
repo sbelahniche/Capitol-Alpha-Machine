@@ -3,7 +3,7 @@
  * WebKit rasterizes 2D canvas commands one by one with CoreGraphics on the
  * CPU. The scenes issue 5,000-12,000 commands per frame at full-screen sizes,
  * which drops frames on large or multiple displays. This file implements the
- * subset of CanvasRenderingContext2D the three scenes use on WebGL2: every
+ * subset of CanvasRenderingContext2D the scenes use on WebGL2: every
  * rect, line and glyph becomes one instance in a buffer, drawn in order with
  * a few GPU draw calls per frame at full Retina resolution.
  *
@@ -25,6 +25,14 @@
   const FLOATS = 20, MAX_INSTANCES = 16384, ATLAS = 2048, STAGE = 1024, INF = 1e6;
   const K_RECT = 0, K_ROUND = 1, K_MASK = 2, K_SOFT = 3, K_IMAGE = 4, K_GLOW = 5;
   const NO_CLIP = [-INF, -INF, INF, INF];
+  // Keep the native poster over WebKit until it has submitted a real frame.
+  const host = window.webkit?.messageHandlers?.capitolFrame;
+  let firstFrame = !!host;
+  function frameSubmitted(canvas) {
+    if (!firstFrame || !canvas.width || !canvas.height) return;
+    firstFrame = false;
+    requestAnimationFrame(() => host.postMessage('ready'));
+  }
 
   const INSTANCE_VS = `#version 300 es
 layout(location=0) in vec2 a_corner;
@@ -178,7 +186,7 @@ void main(){float a=u_color.a*cov1(v_across+v_hw,2.0*v_hw)*clipCov(v_dev,u_clip)
   function createGPUContext(canvas) {
     if (!usable()) return null;
     const gl = canvas.getContext('webgl2', {alpha:false, antialias:false, depth:false, stencil:false,
-      premultipliedAlpha:true, preserveDrawingBuffer:false, powerPreference:'high-performance'});
+      premultipliedAlpha:true, preserveDrawingBuffer:false, powerPreference:'low-power'});
     if (!gl) return null;
 
     const [snapX, snapY] = probeSnapping();
@@ -242,6 +250,7 @@ void main(){float a=u_color.a*cov1(v_across+v_hw,2.0*v_hw)*clipCov(v_dev,u_clip)
 
     function setBlend(mode) {
       if (mode === 'screen') gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_COLOR, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      else if (mode === 'lighter') gl.blendFunc(gl.ONE, gl.ONE);
       else gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     }
     function prepareTarget() {
@@ -261,6 +270,12 @@ void main(){float a=u_color.a*cov1(v_across+v_hw,2.0*v_hw)*clipCov(v_dev,u_clip)
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, batchImage || glyphTexture);
       setBlend(batchBlend);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
+      if (firstFrame) {
+        if (gl.isContextLost() || !gl.drawingBufferWidth || !gl.drawingBufferHeight || gl.getError() !== gl.NO_ERROR) {
+          firstFrame = false;
+          host.postMessage('failed');
+        } else frameSubmitted(canvas);
+      }
       count = 0;
     }
     function queueFlush() {
@@ -282,7 +297,7 @@ void main(){float a=u_color.a*cov1(v_across+v_hw,2.0*v_hw)*clipCov(v_dev,u_clip)
       if (!flushQueued) queueFlush();
     }
     function useBlend(mode) {
-      mode = mode === 'screen' ? 'screen' : 'source-over';
+      if (mode !== 'screen' && mode !== 'lighter') mode = 'source-over';
       if (mode !== batchBlend) { flush(); batchBlend = mode; }
     }
 
@@ -664,6 +679,16 @@ void main(){float a=u_color.a*cov1(v_across+v_hw,2.0*v_hw)*clipCov(v_dev,u_clip)
         const m = this._m, scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
         if (!scale) return;
         const font = fontFor(this.font, scale), run = layout(font, text);
+        if (this.textBaseline === 'middle') {
+          // The atlas uses an alphabetic baseline. Use the same font's em
+          // midpoint for centered labels, including One Second's large clock.
+          if (font.middle === undefined) {
+            measurer.font = font.device;
+            const metrics = measurer.measureText('Hg');
+            font.middle = (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2 || font.px * 0.35;
+          }
+          y += font.middle / scale;
+        }
         let sx = 1;
         if (maxWidth !== undefined) {
           if (!(maxWidth > 0)) return;
@@ -756,7 +781,10 @@ void main(){float a=u_color.a*cov1(v_across+v_hw,2.0*v_hw)*clipCov(v_dev,u_clip)
       },
     };
 
-    canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); lost = true; count = 0; });
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault(); lost = true; count = 0;
+      host?.postMessage('failed');
+    });
     canvas.addEventListener('webglcontextrestored', () => {
       lost = false; batchImage = null; resW = resH = 0; fonts = new Map(); lastFontCss = null; pending = [];
       stageX = stageY = stageRow = 0;
@@ -767,14 +795,21 @@ void main(){float a=u_color.a*cov1(v_across+v_hw,2.0*v_hw)*clipCov(v_dev,u_clip)
   }
 
   window.__capitolContext = canvas => {
-    const gpu = createGPUContext(canvas);
+    const gpu = !window.__capitolForceCPU && createGPUContext(canvas);
     if (gpu) { window.__capitolGPU = true; return gpu; }
     const ctx = canvas.getContext('2d', {alpha:false});
     window.__capitolCacheText(ctx);
+    if (firstFrame) {
+      const fillRect = ctx.fillRect;
+      ctx.fillRect = function(...args) {
+        fillRect.apply(this, args);
+        frameSubmitted(canvas);
+        if (!firstFrame) ctx.fillRect = fillRect;
+      };
+    }
     return ctx;
   };
-  // The GPU path renders at the website's resolution (up to 2x). The CPU
-  // fallback keeps the four-million-pixel backing-store budget.
-  window.__capitolDPR = (W, H) => window.__capitolGPU ? Math.min(2, window.devicePixelRatio || 1)
-    : Math.min(2, window.devicePixelRatio || 1, Math.sqrt(4000000 / (W * H)));
+  // Avoid allocating multiple 6K surfaces on scaled Retina displays.
+  window.__capitolDPR = (W, H) => Math.min(2, window.devicePixelRatio || 1,
+    Math.sqrt((window.__capitolGPU ? 3840 * 2160 : 4000000) / Math.max(1, W * H)));
 })();

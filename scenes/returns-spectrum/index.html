@@ -67,13 +67,25 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
 .section-nav a { padding:9px 13px; border:1px solid var(--line); border-radius:999px; color:rgba(255,255,255,.76); font-size:11px; letter-spacing:.08em; text-decoration:none; text-transform:uppercase; }
 .section-nav a:hover { color:#000; background:#fff; }
 .footer { padding:28px clamp(18px,6vw,96px); color:rgba(255,255,255,.36); font-size:11px; }
-@media (max-width:720px) {
-  :root { --menu-h:148px; }
-  .topbar { grid-template-columns:1fr; align-content:center; gap:12px; padding:14px 16px; }
-  .scene-menu { width:100%; flex-wrap:wrap; }
-  .scene-menu-link { flex:1 1 calc(50% - 6px); padding:0 10px; font-size:10px; }
-  .table { font-size:12px; }
+@media (max-width: 1560px) {
+  .scene-menu-link { padding:0 9px; font-size:10px; letter-spacing:.03em; }
 }
+@media (max-width: 1350px) {
+  :root { --menu-h:94px; }
+  .scene-menu { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+  .scene-menu-link { min-height:32px; }
+}
+@media (max-width: 930px) {
+  :root { --menu-h:142px; }
+  .topbar { grid-template-columns:1fr; align-content:center; gap:10px; padding:8px 14px; }
+  .nav { gap:3px 10px; letter-spacing:.04em; }
+}
+@media (max-width: 530px) {
+  :root { --menu-h:190px; }
+  .scene-menu { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .scene-menu-link { padding:0 2px; letter-spacing:0; }
+}
+@media (max-width:720px) { .table { font-size:12px; } }
 .scene-hero { min-height:calc(100svh - var(--menu-h)); position:relative; background:#000; border-bottom:1px solid var(--line); }
 .scene-hero iframe { position:absolute; inset:0; width:100%; height:100%; border:0; background:#000; display:block; }
 </style>
@@ -86,7 +98,7 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
       <a href="/methodology">Methodology &amp; Data</a>
       <a href="/updates/latest">Latest</a>
       <a href="/faq">FAQ</a>
-      <a href="/screensavers">Screensavers</a>
+      <a href="/">Screensavers</a>
     </nav>
   </div>
   <nav class="scene-menu" aria-label="Scenes">
@@ -95,11 +107,12 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
     <a class="scene-menu-link" href="/scenes/capital-flow">03 · Capital Flow</a>
     <a class="scene-menu-link" href="/scenes/the-ledger">04 · The Ledger</a>
     <a class="scene-menu-link" href="/scenes/returns-spectrum" aria-current="page">05 · Returns Spectrum</a>
+    <a class="scene-menu-link" href="/scenes/one-second">06 · One Second</a>
   </nav>
 </header>
 <main>
   <section class="scene-hero" aria-label="Interactive Returns Spectrum visualization">
-    <iframe src="/index.html?scene=scene04&embed=1" title="Returns Spectrum interactive visualization" loading="eager"></iframe>
+    <iframe src="/machine/?scene=scene04&embed=1" title="Returns Spectrum interactive visualization" loading="eager"></iframe>
   </section>
   <section class="band">
     <p class="eyebrow">Scene 04 - Capitol Alpha Machine</p>
@@ -113,9 +126,10 @@ p { max-width:900px; color:rgba(255,255,255,.75); font-size:clamp(14px,1.65vw,19
         <a href="/scenes/capital-flow">03 - Capital Flow</a>
         <a href="/scenes/the-ledger">04 - The Ledger</a>
         <a href="/scenes/returns-spectrum">05 - Returns Spectrum</a>
+        <a href="/scenes/one-second">06 - One Second</a>
     </nav>
     <div class="links">
-      <a href="/index.html?scene=scene04">Open in the full interactive machine</a>
+      <a href="/machine/?scene=scene04">Open in the full interactive machine</a>
       <a href="/methodology">Methodology</a>
       <a href="/methodology#data">Data summary</a>
     </div>

@@ -259,6 +259,7 @@ def build_bundle(args: argparse.Namespace, payload: dict[str, Any]) -> str:
             js_assignment("CAPITOL_TRADES_SCENE02", scene02),
             js_assignment("CAPITOL_TRADES_SCENE04", scene04),
             js_assignment("CAPITOL_TRADES_SCENE05", scene05),
+            js_assignment("CAPITOL_TRADES_SCENE06", capitoltrades_scrape.build_scene06_data(payload)),
         ]
     )
 
@@ -378,7 +379,7 @@ def main() -> None:
         run_scene03_refresh(args, root_path(args.historical_output))
     if not args.skip_seo:
         run_seo_generator()
-        if (ROOT / 'screensavers' / 'index.html').exists():
+        if (ROOT / 'index.html').exists():
             subprocess.run([sys.executable, str(ROOT / 'scripts' / 'build_screensaver_previews.py')], check=True)
 
 

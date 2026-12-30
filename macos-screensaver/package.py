@@ -9,7 +9,7 @@ import zipfile
 root = Path(__file__).resolve().parents[1]
 output = root / 'build' / 'downloads'
 output.mkdir(parents=True, exist_ok=True)
-names = ['Policy Proximity', 'The Ledger', 'Returns Spectrum']
+names = ['Policy Proximity', 'The Ledger', 'Returns Spectrum', 'One Second']
 readme = '''CAPITOL ALPHA MACHINE — MAC SCREENSAVERS
 
 INSTALL
